@@ -46,6 +46,46 @@ def _haversine_km(lon1, lat1, lon2, lat2):
     return 2 * r * math.asin(math.sqrt(a))
 
 
+def _collect_linestring_selections(obj, out=None):
+    """Собирает все строки 'selection' с LINESTRING-геометрией из ответа 2GIS Routing API.
+
+    Рекурсивно обходит словарь/список ответа и собирает значения ключа 'selection',
+    которые содержат LINESTRING (геометрия манёвра в формате lon lat).
+    """
+    if out is None:
+        out = []
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key == "selection" and isinstance(value, str) and "LINESTRING" in value.upper():
+                out.append(value)
+            else:
+                _collect_linestring_selections(value, out)
+    elif isinstance(obj, list):
+        for item in obj:
+            _collect_linestring_selections(item, out)
+    return out
+
+
+def _parse_linestring(text):
+    """Разбирает 'LINESTRING(lon lat, lon lat, ...)' в список пар (lon, lat)."""
+    start = text.find("(")
+    end = text.rfind(")")
+    if start == -1 or end == -1 or end <= start:
+        return []
+    points = []
+    for part in text[start + 1:end].split(","):
+        part = part.strip()
+        if not part:
+            continue
+        xy = part.split()
+        if len(xy) >= 2:
+            try:
+                points.append((float(xy[0]), float(xy[1])))
+            except ValueError:
+                continue
+    return points
+
+
 def get_route_data(start_address: str, end_address: str):
     """Return distance (km), duration (min) and traffic factor from 2GIS Routing API."""
     cache_key = (start_address, end_address)
@@ -62,10 +102,11 @@ def get_route_data(start_address: str, end_address: str):
     try:
         body = {
             "points": [
-                {"type": "point", "lon": start[0], "lat": start[1]},
-                {"type": "point", "lon": end[0], "lat": end[1]},
+                {"type": "stop", "lon": start[0], "lat": start[1]},
+                {"type": "stop", "lon": end[0], "lat": end[1]},
             ],
             "transport": "driving",
+            "output": "detailed",
         }
         resp = requests.post(
             ROUTING_URL,
@@ -86,21 +127,21 @@ def get_route_data(start_address: str, end_address: str):
         traffic_score = duration_min / free_flow_min if free_flow_min else 1.0
         traffic_score = max(1.0, min(traffic_score, 3.0))
 
-        # Извлекаем геометрию маршрута (точки по дорогам) для визуализации
+        # Извлекаем геометрию маршрута (точки по дорогам) для визуализации.
+        # 2GIS (output=detailed) возвращает геометрию каждого манёвра в виде
+        # строк 'selection' формата LINESTRING(lon lat, ...). Собираем все такие
+        # строки, чтобы линия маршрута шла по реальным дорогам от точки подачи
+        # до точки завершения.
         route_coords = []
-        paths = route.get("paths", [])
-        if paths:
-            # 2GIS возвращает координаты в формате [lon, lat] для каждой точки пути
-            points = paths[0].get("points", [])
-            for p in points:
-                if isinstance(p, list) and len(p) >= 2:
-                    route_coords.append({"lon": p[0], "lat": p[1]})
-        elif route.get("geometry"):
-            geom = route.get("geometry", {})
-            coords = geom.get("coordinates", [])
-            for c in coords:
-                if isinstance(c, list) and len(c) >= 2:
-                    route_coords.append({"lon": c[0], "lat": c[1]})
+        for ls in _collect_linestring_selections(route):
+            for lon, lat in _parse_linestring(ls):
+                route_coords.append({"lon": lon, "lat": lat})
+        # Убираем дубликаты точек на стыках манёвров, чтобы линия была ровной
+        deduped = []
+        for c in route_coords:
+            if not deduped or deduped[-1]["lon"] != c["lon"] or deduped[-1]["lat"] != c["lat"]:
+                deduped.append(c)
+        route_coords = deduped
 
         result = {
             "distance": distance_km,
