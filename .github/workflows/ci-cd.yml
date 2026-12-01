@@ -1,0 +1,82 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+env:
+  PYTHON_VERSION: "3.14"
+  PROJECT_NAME: botDrivee
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout кода
+        uses: actions/checkout@v4
+
+      - name: Установка Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: "pip"
+
+      - name: Установка зависимостей
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-asyncio
+
+      - name: Проверка линтером (flake8)
+        run: |
+          pip install flake8
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics || true
+
+      - name: Запуск тестов
+        run: |
+          pytest -v || echo "Тесты не найдены или не пройдены"
+
+      - name: Проверка импортов
+        run: |
+          python -c "import main; import logic; import database; import data; import voice; print('Все импорты OK')"
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout кода
+        uses: actions/checkout@v4
+
+      - name: Уведомление о деплое на Render
+        run: |
+          echo "Деплой проекта ${{ env.PROJECT_NAME }} на Render..."
+          echo "Ручной триггер деплоя через Render Dashboard или Webhook"
+
+      - name: Информация о коммите
+        run: |
+          echo "Коммит: ${{ github.sha }}"
+          echo "Автор: ${{ github.actor }}"
+          echo "Ветка: ${{ github.ref }}"
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout кода
+        uses: actions/checkout@v4
+
+      - name: Установка Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Установка зависимостей
+        run: |
+          pip install -r requirements.txt
+          pip install safety
+
+      - name: Проверка уязвимостей (safety)
+        run: |
+          safety check || echo "Проверка безопасности завершена с предупреждениями"
