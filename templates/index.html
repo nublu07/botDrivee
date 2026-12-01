@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>BotDrivee Assistant</title>
+</head>
+<body>
+    <h1>Drivee Assistant</h1>
+    <button onclick="fetchAction('best_order')">Подбор заказа</button>
+    <button onclick="fetchAction('price_estimate')">Оценка цены</button>
+    <hr>
+    <div id="response"></div>
+
+    <script>
+        async function fetchAction(action) {
+            const res = await fetch(`/api/button?action=${action}`, {method: 'POST'});
+            const data = await res.json();
+            document.getElementById('response').innerText = JSON.stringify(data);
+        }
+    </script>
+</body>
+</html>

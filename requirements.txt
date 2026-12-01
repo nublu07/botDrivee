@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+requests
+edge-tts
+faster-whisper
+ollama
+python-multipart
+jinja2
