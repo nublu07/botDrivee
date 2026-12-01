@@ -85,12 +85,30 @@ def get_route_data(start_address: str, end_address: str):
         free_flow_min = (distance_km / 50.0) * 60.0 if distance_km else 1.0
         traffic_score = duration_min / free_flow_min if free_flow_min else 1.0
         traffic_score = max(1.0, min(traffic_score, 3.0))
+
+        # Извлекаем геометрию маршрута (точки по дорогам) для визуализации
+        route_coords = []
+        paths = route.get("paths", [])
+        if paths:
+            # 2GIS возвращает координаты в формате [lon, lat] для каждой точки пути
+            points = paths[0].get("points", [])
+            for p in points:
+                if isinstance(p, list) and len(p) >= 2:
+                    route_coords.append({"lon": p[0], "lat": p[1]})
+        elif route.get("geometry"):
+            geom = route.get("geometry", {})
+            coords = geom.get("coordinates", [])
+            for c in coords:
+                if isinstance(c, list) and len(c) >= 2:
+                    route_coords.append({"lon": c[0], "lat": c[1]})
+
         result = {
             "distance": distance_km,
             "duration": duration_min,
             "traffic_score": traffic_score,
             "start": {"lon": start[0], "lat": start[1]},
             "end": {"lon": end[0], "lat": end[1]},
+            "route_coords": route_coords,
         }
     except Exception:
         # Fallback to straight-line distance

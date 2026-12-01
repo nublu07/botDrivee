@@ -1,0 +1,33 @@
+# Виртуальное окружение
+venv/
+env/
+.venv/
+
+# Кэш Python
+__pycache__/
+*.py[cod]
+*$py.class
+cache/
+.pytest_cache/
+
+# База данных
+*.db
+*.sqlite
+*.sqlite3
+
+# Локальные пакеты (в репозиторий не нужны)
+packages/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+.env.local
