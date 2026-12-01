@@ -3,19 +3,88 @@
 <head>
     <meta charset="UTF-8">
     <title>BotDrivee Assistant</title>
+    <style>
+        #map {
+            width: 100%;
+            height: 400px;
+            margin-top: 10px;
+        }
+        #orders {
+            border: 1px solid #ccc;
+            padding: 10px;
+            border-radius: 6px;
+        }
+    </style>
 </head>
 <body>
     <h1>Drivee Assistant</h1>
     <button onclick="fetchAction('best_order')">Подбор заказа</button>
     <button onclick="fetchAction('price_estimate')">Оценка цены</button>
+    <button onclick="toggleOrders()">Список заказов</button>
     <hr>
     <div id="response"></div>
+    <div id="map"></div>
+    <div id="orders" style="display:none; margin-top:10px;"></div>
 
+    <script>
+        let map;
+        function initMap() {
+            map = new mapgl.Map('map', {
+                key: '1b17b86f-9241-4640-a1f4-ac199467aae6',
+                center: [129.73, 62.03],
+                zoom: 12,
+            });
+        }
+    </script>
+    <script src="https://mapgl.2gis.com/api/js/v1?callback=initMap" async defer></script>
     <script>
         async function fetchAction(action) {
             const res = await fetch(`/api/button?action=${action}`, {method: 'POST'});
             const data = await res.json();
-            document.getElementById('response').innerText = JSON.stringify(data);
+            const box = document.getElementById('response');
+            if (data.status !== 'success') {
+                box.innerText = 'Ошибка: ' + (data.data || 'неизвестная');
+                return;
+            }
+            if (action === 'best_order') {
+                const o = data.data || {};
+                const r = o.route || {};
+                box.innerText =
+                    `Лучший заказ №${o.id}\n` +
+                    `Откуда: ${o.pickup}\n` +
+                    `Куда: ${o.dropoff}\n` +
+                    `Цена: ${o.price} ₽\n` +
+                    `Расстояние: ${r.distance != null ? r.distance.toFixed(1) : '—'} км\n` +
+                    `Время в пути: ${r.duration != null ? r.duration.toFixed(0) : '—'} мин`;
+                if (map && r.start && r.end) {
+                    new mapgl.Marker(map, {coordinates: [r.start.lon, r.start.lat]});
+                    new mapgl.Marker(map, {coordinates: [r.end.lon, r.end.lat]});
+                    map.setCenter([r.start.lon, r.start.lat]);
+                }
+            } else if (action === 'price_estimate') {
+                box.innerText = `Оценочная цена: ${data.data.price} ₽`;
+            } else {
+                box.innerText = JSON.stringify(data);
+            }
+        }
+
+        async function toggleOrders() {
+            const box = document.getElementById('orders');
+            if (box.style.display === 'none' || !box.dataset.loaded) {
+                const res = await fetch(`/api/button?action=list_orders`, {method: 'POST'});
+                const data = await res.json();
+                if (data.status === 'success') {
+                    const list = data.data || [];
+                    box.innerHTML = '<h3>Список заказов</h3>' +
+                        list.map(o => `<div>№${o.id}: ${o.pickup} → ${o.dropoff} — ${o.price} ₽</div>`).join('');
+                    box.dataset.loaded = '1';
+                } else {
+                    box.innerHTML = 'Не удалось загрузить список заказов';
+                }
+                box.style.display = 'block';
+            } else {
+                box.style.display = 'none';
+            }
         }
     </script>
 </body>
