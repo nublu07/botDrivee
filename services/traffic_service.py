@@ -1,7 +1,4 @@
-import requests
+from services.twogis_service import get_route_data
 
-def get_route_data(start_coords, end_coords, distance=None):
-    # Mock return for OSRM/OpenStreetMap
-    if distance is not None:
-        return {"distance": distance, "duration": 20, "traffic_score": 1.2}
-    return {"distance": 12.5, "duration": 20, "traffic_score": 1.2}
+# Backwards-compatible re-export
+__all__ = ["get_route_data"]
