@@ -4,192 +4,28 @@
     <meta charset="UTF-8">
     <title>BotDrivee Assistant</title>
     <style>
-        #map {
-            width: 100%;
-            height: 400px;
-            margin-top: 10px;
-        }
-        #orders {
-            border: 1px solid #ccc;
-            padding: 10px;
-            border-radius: 6px;
-        }
-        .controls {
-            margin: 10px 0;
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-        .btn-mode {
-            padding: 6px 14px;
-            border: 1px solid #ccc;
-            background: #fff;
-            cursor: pointer;
-            border-radius: 4px;
-            font-size: 14px;
-        }
-        .btn-mode.active {
-            background: #007bff;
-            color: #fff;
-            border-color: #007bff;
-        }
-        .btn-mode:hover {
-            background: #f0f0f0;
-        }
-        .btn-mode.active:hover {
-            background: #0056b3;
-        }
-        #route-info {
-            margin-top: 10px;
-            padding: 10px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            border: 1px solid #e9ecef;
-            display: none;
-        }
+        body { font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; }
+        h1 { color: #333; }
+        .controls { margin: 20px 0; display: flex; gap: 10px; flex-wrap: wrap; }
+        button { padding: 10px 20px; border: 1px solid #ccc; background: #fff; cursor: pointer; border-radius: 4px; font-size: 14px; }
+        button:hover { background: #f0f0f0; }
+        button.primary { background: #007bff; color: #fff; border-color: #007bff; }
+        button.primary:hover { background: #0056b3; }
+        hr { margin: 20px 0; border: none; border-top: 1px solid #ccc; }
+        .traffic-explanation { margin-top: 20px; padding: 15px; background: #e7f3ff; border: 1px solid #b3d9ff; border-radius: 6px; font-size: 14px; line-height: 1.5; }
     </style>
 </head>
 <body>
     <h1>Drivee Assistant</h1>
     <div class="controls">
-        <button onclick="fetchAction('best_order')">Подбор заказа</button>
-        <button onclick="fetchAction('price_estimate')">Оценка цены</button>
-        <button onclick="toggleOrders()">Список заказов</button>
-        <button class="btn-mode active" id="mode-normal" onclick="setMapMode('normal')">Обычная карта</button>
-        <button class="btn-mode" id="mode-traffic" onclick="setMapMode('traffic')">Загруженность дорог</button>
+        <form action="/best-order" method="post" style="margin:0;"><button type="submit" class="primary">Подбор заказа</button></form>
+        <form action="/price-estimate" method="post" style="margin:0;"><button type="submit">Оценка цены</button></form>
+        <form action="/orders" method="get" style="margin:0;"><button type="submit">Список заказов</button></form>
     </div>
     <hr>
+    <div class="traffic-explanation">
+        {{ traffic_explanation }}
+    </div>
     <div id="response"></div>
-    <div id="route-info"></div>
-    <div id="map"></div>
-    <div id="orders" style="display:none; margin-top:10px;"></div>
-
-    <script>
-        let map;
-        let routeLine = null;
-        let trafficLayer = null;
-        let currentMode = 'normal';
-
-        function initMap() {
-            map = new mapgl.Map('map', {
-                key: '1b17b86f-9241-4640-a1f4-ac199467aae6',
-                center: [129.73, 62.03],
-                zoom: 12,
-            });
-        }
-
-        function setMapMode(mode) {
-            currentMode = mode;
-            document.getElementById('mode-normal').classList.toggle('active', mode === 'normal');
-            document.getElementById('mode-traffic').classList.toggle('active', mode === 'traffic');
-            if (mode === 'traffic') {
-                if (!trafficLayer) {
-                    trafficLayer = new mapgl.Traffic(map);
-                }
-                trafficLayer.enable();
-            } else {
-                if (trafficLayer) {
-                    trafficLayer.disable();
-                }
-            }
-        }
-
-        function clearRoute() {
-            if (routeLine) {
-                routeLine.destroy();
-                routeLine = null;
-            }
-            document.getElementById('route-info').style.display = 'none';
-        }
-
-        function drawRoute(route) {
-            clearRoute();
-            const coords = route.route_coords || [];
-            if (coords.length < 2) {
-                if (route.start && route.end) {
-                    routeLine = new mapgl.Polyline(map, {
-                        coordinates: [
-                            [route.start.lon, route.start.lat],
-                            [route.end.lon, route.end.lat],
-                        ],
-                        color: '#ff4444',
-                        width: 4,
-                    });
-                }
-                return;
-            }
-            const polylineCoords = coords.map(c => [c.lon, c.lat]);
-            routeLine = new mapgl.Polyline(map, {
-                coordinates: polylineCoords,
-                color: currentMode === 'traffic' ? '#ff6600' : '#007bff',
-                width: 5,
-            });
-            new mapgl.Marker(map, {coordinates: [route.start.lon, route.start.lat]});
-            new mapgl.Marker(map, {coordinates: [route.end.lon, route.end.lat]});
-            map.setCenter([route.start.lon, route.start.lat]);
-            map.setZoom(13);
-            const info = document.getElementById('route-info');
-            info.innerHTML =
-                `<strong>Маршрут:</strong> ${route.start.lon.toFixed(4)},${route.start.lat.toFixed(4)} → ${route.end.lon.toFixed(4)},${route.end.lat.toFixed(4)}<br>` +
-                `<strong>Расстояние:</strong> ${route.distance != null ? route.distance.toFixed(1) : '—'} км<br>` +
-                `<strong>Время:</strong> ${route.duration != null ? route.duration.toFixed(0) : '—'} мин<br>` +
-                `<strong>Коэффициент пробок:</strong> ${route.traffic_score != null ? route.traffic_score.toFixed(2) : '—'}`;
-            info.style.display = 'block';
-        }
-    </script>
-    <script src="https://mapgl.2gis.com/api/js/v1?callback=initMap" async defer></script>
-    <script>
-        async function fetchAction(action) {
-            const res = await fetch(`/api/button?action=${action}`, {method: 'POST'});
-            const data = await res.json();
-            const box = document.getElementById('response');
-            if (data.status !== 'success') {
-                box.innerText = 'Ошибка: ' + (data.data || 'неизвестная');
-                return;
-            }
-            if (action === 'best_order') {
-                const o = data.data || {};
-                const r = o.route || {};
-                box.innerText =
-                    `Лучший заказ №${o.id}\n` +
-                    `Откуда: ${o.pickup}\n` +
-                    `Куда: ${o.dropoff}\n` +
-                    `Цена: ${o.price} ₽\n` +
-                    `Расстояние: ${r.distance != null ? r.distance.toFixed(1) : '—'} км\n` +
-                    `Время в пути: ${r.duration != null ? r.duration.toFixed(0) : '—'} мин`;
-                if (map && r.start && r.end) {
-                    clearRoute();
-                    new mapgl.Marker(map, {coordinates: [r.start.lon, r.start.lat]});
-                    new mapgl.Marker(map, {coordinates: [r.end.lon, r.end.lat]});
-                    map.setCenter([r.start.lon, r.start.lat]);
-                    drawRoute(r);
-                }
-            } else if (action === 'price_estimate') {
-                box.innerText = `Оценочная цена: ${data.data.price} ₽`;
-            } else {
-                box.innerText = JSON.stringify(data);
-            }
-        }
-
-        async function toggleOrders() {
-            const box = document.getElementById('orders');
-            if (box.style.display === 'none' || !box.dataset.loaded) {
-                const res = await fetch(`/api/button?action=list_orders`, {method: 'POST'});
-                const data = await res.json();
-                if (data.status === 'success') {
-                    const list = data.data || [];
-                    box.innerHTML = '<h3>Список заказов</h3>' +
-                        list.map(o => `<div>№${o.id}: ${o.pickup} → ${o.dropoff} — ${o.price} ₽</div>`).join('');
-                    box.dataset.loaded = '1';
-                } else {
-                    box.innerHTML = 'Не удалось загрузить список заказов';
-                }
-                box.style.display = 'block';
-            } else {
-                box.style.display = 'none';
-            }
-        }
-    </script>
 </body>
 </html>

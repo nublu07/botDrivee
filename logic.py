@@ -23,12 +23,4 @@ def get_best_order(car_model: str):
 def get_estimated_price(pickup_point: str):
     return 450.0
 
-def call_llm(prompt: str):
-    try:
-        import requests
-        response = requests.post("http://localhost:11434/api/generate",
-                                  json={"model": "qwen3:27b", "prompt": prompt, "stream": False},
-                                  timeout=5)
-        return response.json().get("response", "Error")
-    except Exception:
-        return "LLM connection error"
+
