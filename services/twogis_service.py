@@ -8,6 +8,7 @@ ROUTING_URL = "https://routing.api.2gis.com/routing/7.0.0/global"
 
 _geocode_cache = {}
 _route_cache = {}
+_reverse_cache = {}
 
 
 def geocode(address: str):
@@ -33,6 +34,39 @@ def geocode(address: str):
         return coords
     except Exception:
         _geocode_cache[address] = None
+        return None
+
+
+def reverse_geocode(lon: float, lat: float):
+    """Возвращает человекочитаемый адрес для координат через 2GIS Geocoder API.
+
+    Обратное геокодирование: координаты (lon, lat) → строка адреса
+    (например, «Якутск, проспект Ленина, 1»). Результаты кэшируются в памяти.
+    """
+    cache_key = (round(lon, 6), round(lat, 6))
+    if cache_key in _reverse_cache:
+        return _reverse_cache[cache_key]
+    try:
+        resp = requests.get(
+            GEOCODE_URL,
+            params={
+                "lon": lon,
+                "lat": lat,
+                "fields": "items.full_address_name,items.address_name",
+                "key": API_KEY,
+            },
+            timeout=10,
+        )
+        resp.raise_for_status()
+        items = resp.json().get("result", {}).get("items", [])
+        if not items:
+            _reverse_cache[cache_key] = None
+            return None
+        address = items[0].get("full_address_name") or items[0].get("address_name")
+        _reverse_cache[cache_key] = address
+        return address
+    except Exception:
+        _reverse_cache[cache_key] = None
         return None
 
 
@@ -149,6 +183,8 @@ def get_route_data(start_address: str, end_address: str):
             "traffic_score": traffic_score,
             "start": {"lon": start[0], "lat": start[1]},
             "end": {"lon": end[0], "lat": end[1]},
+            "start_address": reverse_geocode(start[0], start[1]),
+            "end_address": reverse_geocode(end[0], end[1]),
             "route_coords": route_coords,
         }
     except Exception:
@@ -160,6 +196,8 @@ def get_route_data(start_address: str, end_address: str):
             "traffic_score": 1.0,
             "start": {"lon": start[0], "lat": start[1]},
             "end": {"lon": end[0], "lat": end[1]},
+            "start_address": reverse_geocode(start[0], start[1]),
+            "end_address": reverse_geocode(end[0], end[1]),
         }
 
     _route_cache[cache_key] = result

@@ -40,7 +40,7 @@ jobs:
 
       - name: Проверка импортов
         run: |
-          python -c "import main; import logic; import database; import data; print('Все импорты OK')"
+          python -c "import main; import logic; import database; import data; import voice; print('Все импорты OK')"
 
   deploy:
     needs: test
