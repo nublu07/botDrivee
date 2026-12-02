@@ -67,7 +67,7 @@
 
     <script>
         let map;
-        let routeLine = null;
+        let routeLines = [];
         let trafficLayer = null;
         let currentMode = 'normal';
 
@@ -96,11 +96,16 @@
         }
 
         function clearRoute() {
-            if (routeLine) {
-                routeLine.destroy();
-                routeLine = null;
-            }
+            routeLines.forEach((line) => line.destroy());
+            routeLines = [];
             document.getElementById('route-info').style.display = 'none';
+        }
+
+        function segmentColor(index, total, traffic) {
+            // Разные оттенки для сегментов линии, чтобы части маршрута
+            // были хорошо различимы (раньше все сегменты были одного цвета).
+            const palette = ['#007bff', '#28a745', '#ffc107', '#fd7e14', '#dc3545', '#6f42c1'];
+            return palette[index % palette.length];
         }
 
         function drawRoute(route) {
@@ -108,30 +113,39 @@
             const coords = route.route_coords || [];
             if (coords.length < 2) {
                 if (route.start && route.end) {
-                    routeLine = new mapgl.Polyline(map, {
+                    const line = new mapgl.Polyline(map, {
                         coordinates: [
                             [route.start.lon, route.start.lat],
                             [route.end.lon, route.end.lat],
                         ],
-                        color: '#ff4444',
+                        color: segmentColor(0, 1, route.traffic_score),
                         width: 4,
                     });
+                    routeLines.push(line);
                 }
                 return;
             }
             const polylineCoords = coords.map(c => [c.lon, c.lat]);
-            routeLine = new mapgl.Polyline(map, {
-                coordinates: polylineCoords,
-                color: currentMode === 'traffic' ? '#ff6600' : '#007bff',
-                width: 5,
-            });
+            // Разбиваем линию на несколько сегментов и красим каждый в свой цвет.
+            const segmentCount = Math.min(6, Math.max(2, Math.floor(polylineCoords.length / 50)));
+            for (let i = 0; i < segmentCount; i++) {
+                const startIdx = Math.floor((i / segmentCount) * (polylineCoords.length - 1));
+                const endIdx = Math.floor(((i + 1) / segmentCount) * (polylineCoords.length - 1));
+                const segment = polylineCoords.slice(startIdx, endIdx + 1);
+                if (segment.length < 2) continue;
+                const line = new mapgl.Polyline(map, {
+                    coordinates: segment,
+                    color: segmentColor(i, segmentCount, route.traffic_score),
+                    width: 5,
+                });
+                routeLines.push(line);
+            }
             new mapgl.Marker(map, {coordinates: [route.start.lon, route.start.lat]});
             new mapgl.Marker(map, {coordinates: [route.end.lon, route.end.lat]});
             map.setCenter([route.start.lon, route.start.lat]);
             map.setZoom(13);
             const info = document.getElementById('route-info');
             info.innerHTML =
-                `<strong>Маршрут:</strong> ${route.start.lon.toFixed(4)},${route.start.lat.toFixed(4)} → ${route.end.lon.toFixed(4)},${route.end.lat.toFixed(4)}<br>` +
                 `<strong>Расстояние:</strong> ${route.distance != null ? route.distance.toFixed(1) : '—'} км<br>` +
                 `<strong>Время:</strong> ${route.duration != null ? route.duration.toFixed(0) : '—'} мин<br>` +
                 `<strong>Коэффициент пробок:</strong> ${route.traffic_score != null ? route.traffic_score.toFixed(2) : '—'}`;
@@ -163,7 +177,6 @@
                     new mapgl.Marker(map, {coordinates: [r.start.lon, r.start.lat]});
                     new mapgl.Marker(map, {coordinates: [r.end.lon, r.end.lat]});
                     map.setCenter([r.start.lon, r.start.lat]);
-                    drawRoute(r);
                 }
             } else if (action === 'price_estimate') {
                 box.innerText = `Оценочная цена: ${data.data.price} ₽`;
