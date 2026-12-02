@@ -20,17 +20,13 @@ sys.dont_write_bytecode = False
 sys.pycache_prefix = CACHE_DIR
 
 import logic
-import database
+from data import ORDERS
 
 # Stop redirecting bytecode cache for any later imports
 sys.pycache_prefix = None
 
 app = FastAPI()
 templates = Jinja2Templates(directory="templates")
-
-@app.on_event("startup")
-def on_startup():
-    database.init_db()
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
@@ -42,8 +38,7 @@ async def button_action(action: str):
         res = logic.get_best_order("Toyota Camry 2020")
         return {"status": "success", "data": res}
     if action == "list_orders":
-        orders = database.get_orders()
-        return {"status": "success", "data": orders}
+        return {"status": "success", "data": ORDERS}
     if action == "price_estimate":
         res = logic.get_estimated_price("Point A")
         return {"status": "success", "data": {"price": res}}

@@ -1,4 +1,4 @@
-from database import get_orders
+from data import ORDERS
 from services.fuel_service import get_fuel_consumption
 from services.traffic_service import get_route_data
 
@@ -6,7 +6,7 @@ def get_best_order(car_model: str):
     best_order = None
     max_profit = -float('inf')
 
-    for order in get_orders():
+    for order in ORDERS:
         route = get_route_data(order["pickup"], order["dropoff"])
         dist = route.get("distance")
         if not dist:

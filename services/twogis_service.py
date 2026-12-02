@@ -1,4 +1,6 @@
 import math
+import os
+import json
 import requests
 
 API_KEY = "1b17b86f-9241-4640-a1f4-ac199467aae6"
@@ -6,13 +8,53 @@ API_KEY = "1b17b86f-9241-4640-a1f4-ac199467aae6"
 GEOCODE_URL = "https://catalog.api.2gis.com/3.0/items/geocode"
 ROUTING_URL = "https://routing.api.2gis.com/routing/7.0.0/global"
 
-_geocode_cache = {}
-_route_cache = {}
-_reverse_cache = {}
+# Persistent cache on disk so 2GIS API requests are not repeated after server restarts.
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+CACHE_DIR = os.path.join(os.path.dirname(BASE_DIR), "cache")
+os.makedirs(CACHE_DIR, exist_ok=True)
+CACHE_FILE = os.path.join(CACHE_DIR, "geocode_cache.json")
+
+_geocode_cache = {}   # address -> [lon, lat] | None
+_route_cache = {}     # "start|||end" -> route dict
+_reverse_cache = {}   # "lon,lat" -> address string | None
+
+
+def _load_disk_cache():
+    """Load caches from disk (survives server restarts, saves API calls)."""
+    global _geocode_cache, _route_cache, _reverse_cache
+    try:
+        if os.path.exists(CACHE_FILE):
+            with open(CACHE_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            _geocode_cache = data.get("geocode", {})
+            _route_cache = data.get("route", {})
+            _reverse_cache = data.get("reverse", {})
+    except Exception:
+        _geocode_cache = {}
+        _route_cache = {}
+        _reverse_cache = {}
+
+
+def _save_disk_cache():
+    """Persist caches to disk."""
+    try:
+        data = {
+            "geocode": _geocode_cache,
+            "route": _route_cache,
+            "reverse": _reverse_cache,
+        }
+        with open(CACHE_FILE, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# Load caches on module import.
+_load_disk_cache()
 
 
 def geocode(address: str):
-    """Return (lon, lat) for an address using 2GIS Geocoder, with in-memory cache."""
+    """Return (lon, lat) for an address using 2GIS Geocoder, with persistent cache."""
     if address in _geocode_cache:
         return _geocode_cache[address]
     try:
@@ -25,15 +67,18 @@ def geocode(address: str):
         items = resp.json().get("result", {}).get("items", [])
         if not items:
             _geocode_cache[address] = None
+            _save_disk_cache()
             return None
         point = items[0].get("point", {})
         coords = (point.get("lon"), point.get("lat"))
         if None in coords:
             coords = None
         _geocode_cache[address] = coords
+        _save_disk_cache()
         return coords
     except Exception:
         _geocode_cache[address] = None
+        _save_disk_cache()
         return None
 
 
@@ -41,9 +86,9 @@ def reverse_geocode(lon: float, lat: float):
     """Возвращает человекочитаемый адрес для координат через 2GIS Geocoder API.
 
     Обратное геокодирование: координаты (lon, lat) → строка адреса
-    (например, «Якутск, проспект Ленина, 1»). Результаты кэшируются в памяти.
+    (например, «Якутск, проспект Ленина, 1»). Результаты кэшируются на диск.
     """
-    cache_key = (round(lon, 6), round(lat, 6))
+    cache_key = f"{lon:.6f},{lat:.6f}"
     if cache_key in _reverse_cache:
         return _reverse_cache[cache_key]
     try:
@@ -61,12 +106,15 @@ def reverse_geocode(lon: float, lat: float):
         items = resp.json().get("result", {}).get("items", [])
         if not items:
             _reverse_cache[cache_key] = None
+            _save_disk_cache()
             return None
         address = items[0].get("full_address_name") or items[0].get("address_name")
         _reverse_cache[cache_key] = address
+        _save_disk_cache()
         return address
     except Exception:
         _reverse_cache[cache_key] = None
+        _save_disk_cache()
         return None
 
 
@@ -122,7 +170,7 @@ def _parse_linestring(text):
 
 def get_route_data(start_address: str, end_address: str):
     """Return distance (km), duration (min) and traffic factor from 2GIS Routing API."""
-    cache_key = (start_address, end_address)
+    cache_key = f"{start_address}|||{end_address}"
     if cache_key in _route_cache:
         return _route_cache[cache_key]
 
@@ -131,6 +179,7 @@ def get_route_data(start_address: str, end_address: str):
     if not start or not end:
         result = {"distance": None, "duration": None, "traffic_score": 1.0}
         _route_cache[cache_key] = result
+        _save_disk_cache()
         return result
 
     try:
@@ -201,4 +250,5 @@ def get_route_data(start_address: str, end_address: str):
         }
 
     _route_cache[cache_key] = result
+    _save_disk_cache()
     return result
