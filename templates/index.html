@@ -56,8 +56,8 @@
         <button onclick="fetchAction('best_order')">Подбор заказа</button>
         <button onclick="fetchAction('price_estimate')">Оценка цены</button>
         <button onclick="toggleOrders()">Список заказов</button>
-        <button class="btn-mode active" id="mode-normal" onclick="setMapMode('normal')">Обычная карта</button>
-        <button class="btn-mode" id="mode-traffic" onclick="setMapMode('traffic')">Загруженность дорог</button>
+        <button class="btn-mode" id="mode-normal" onclick="setMapMode('normal')">Обычная карта</button>
+        <button class="btn-mode active" id="mode-traffic" onclick="setMapMode('traffic')">Загруженность дорог</button>
     </div>
     <hr>
     <div id="response"></div>
@@ -69,7 +69,7 @@
         let map;
         let routeLines = [];
         let trafficLayer = null;
-        let currentMode = 'normal';
+        let currentMode = 'traffic';
 
         function initMap() {
             map = new mapgl.Map('map', {
@@ -77,6 +77,8 @@
                 center: [129.73, 62.03],
                 zoom: 12,
             });
+            // Включаем слой загруженности дорог по умолчанию
+            setMapMode('traffic');
         }
 
         function setMapMode(mode) {
@@ -102,10 +104,11 @@
         }
 
         function segmentColor(index, total, traffic) {
-            // Разные оттенки для сегментов линии, чтобы части маршрута
-            // были хорошо различимы (раньше все сегменты были одного цвета).
-            const palette = ['#007bff', '#28a745', '#ffc107', '#fd7e14', '#dc3545', '#6f42c1'];
-            return palette[index % palette.length];
+            // Окраска линии маршрута в зависимости от загруженности дорог:
+            // зелёный — свободное движение, жёлтый — умеренные пробки, красный — сильные пробки.
+            if (traffic <= 1.3) return '#28a745';   // зелёный — низкая загруженность
+            if (traffic <= 1.7) return '#ffc107';   // жёлтый — умеренная загруженность
+            return '#dc3545';                        // красный — высокая загруженность
         }
 
         function drawRoute(route) {
@@ -179,6 +182,28 @@
                     new mapgl.Marker(map, {coordinates: [r.start.lon, r.start.lat]});
                     new mapgl.Marker(map, {coordinates: [r.end.lon, r.end.lat]});
                     map.setCenter([r.start.lon, r.start.lat]);
+                    // Рисуем линию маршрута по новому оптимальному маршруту (с учётом загруженности дорог)
+                    if (r.route_coords && r.route_coords.length >= 2) {
+                        drawRoute(r);
+                    } else {
+                        const line = new mapgl.Polyline(map, {
+                            coordinates: [
+                                [r.start.lon, r.start.lat],
+                                [r.end.lon, r.end.lat],
+                            ],
+                            color: segmentColor(0, 1, r.traffic_score),
+                            width: 4,
+                        });
+                        routeLines.push(line);
+                        const info = document.getElementById('route-info');
+                        info.innerHTML =
+                            `<strong>Откуда:</strong> ${r.start_address || '—'}<br>` +
+                            `<strong>Куда:</strong> ${r.end_address || '—'}<br>` +
+                            `<strong>Расстояние:</strong> ${r.distance != null ? r.distance.toFixed(1) : '—'} км<br>` +
+                            `<strong>Время:</strong> ${r.duration != null ? r.duration.toFixed(0) : '—'} мин<br>` +
+                            `<strong>Коэффициент пробок:</strong> ${r.traffic_score != null ? r.traffic_score.toFixed(2) : '—'}`;
+                        info.style.display = 'block';
+                    }
                 }
             } else if (action === 'price_estimate') {
                 box.innerText = `Оценочная цена: ${data.data.price} ₽`;

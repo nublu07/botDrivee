@@ -168,8 +168,43 @@ def _parse_linestring(text):
     return points
 
 
+def _route_traffic_score(distance_km: float, duration_min: float) -> float:
+    """Рассчитывает коэффициент загруженности дороги как отношение
+    фактического времени в пути к времени в режиме свободного движения (50 км/ч).
+    1.0 = нет пробок, чем выше — тем сильнее загружена дорога."""
+    free_flow_min = (distance_km / 50.0) * 60.0 if distance_km else 1.0
+    score = duration_min / free_flow_min if free_flow_min else 1.0
+    return max(1.0, min(score, 3.0))
+
+
+def _extract_route_coords(route) -> list:
+    """Извлекает геометрию маршрута (точки по дорогам) из ответа 2GIS Routing API.
+
+    2GIS (output=detailed) возвращает геометрию каждого манёвра в виде
+    строк 'selection' формата LINESTRING(lon lat, ...). Собираем все такие
+    строки, чтобы линия маршрута шла по реальным дорогам от точки подачи
+    до точки завершения.
+    """
+    route_coords = []
+    for ls in _collect_linestring_selections(route):
+        for lon, lat in _parse_linestring(ls):
+            route_coords.append({"lon": lon, "lat": lat})
+    # Убираем дубликаты точек на стыках манёвров, чтобы линия была ровной
+    deduped = []
+    for c in route_coords:
+        if not deduped or deduped[-1]["lon"] != c["lon"] or deduped[-1]["lat"] != c["lat"]:
+            deduped.append(c)
+    return deduped
+
+
 def get_route_data(start_address: str, end_address: str):
-    """Return distance (km), duration (min) and traffic factor from 2GIS Routing API."""
+    """Return distance (km), duration (min) and traffic factor from 2GIS Routing API.
+
+    Запрашивает маршрут у 2GIS с учётом текущей загруженности дорог (трафик).
+    Из всех возвращённых альтернатив выбирает оптимальный — с наименьшим
+    коэффициентом загруженности (traffic_score), чтобы линия маршрута строилась
+    по наименее загруженным дорогам.
+    """
     cache_key = f"{start_address}|||{end_address}"
     if cache_key in _route_cache:
         return _route_cache[cache_key]
@@ -202,40 +237,30 @@ def get_route_data(start_address: str, end_address: str):
         routes = data.get("result", [])
         if not routes:
             raise ValueError("no routes")
-        route = routes[0]
-        distance_km = route.get("total_distance", 0) / 1000.0
-        duration_min = route.get("total_duration", 0) / 60.0
-        # traffic factor: ratio of actual duration to free-flow estimate at 50 km/h
-        free_flow_min = (distance_km / 50.0) * 60.0 if distance_km else 1.0
-        traffic_score = duration_min / free_flow_min if free_flow_min else 1.0
-        traffic_score = max(1.0, min(traffic_score, 3.0))
 
-        # Извлекаем геометрию маршрута (точки по дорогам) для визуализации.
-        # 2GIS (output=detailed) возвращает геометрию каждого манёвра в виде
-        # строк 'selection' формата LINESTRING(lon lat, ...). Собираем все такие
-        # строки, чтобы линия маршрута шла по реальным дорогам от точки подачи
-        # до точки завершения.
-        route_coords = []
-        for ls in _collect_linestring_selections(route):
-            for lon, lat in _parse_linestring(ls):
-                route_coords.append({"lon": lon, "lat": lat})
-        # Убираем дубликаты точек на стыках манёвров, чтобы линия была ровной
-        deduped = []
-        for c in route_coords:
-            if not deduped or deduped[-1]["lon"] != c["lon"] or deduped[-1]["lat"] != c["lat"]:
-                deduped.append(c)
-        route_coords = deduped
+        # Выбираем оптимальный маршрут из альтернатив с учётом загруженности дорог.
+        best_route = None
+        best_score = float("inf")
+        best_result = None
+        for route in routes:
+            distance_km = route.get("total_distance", 0) / 1000.0
+            duration_min = route.get("total_duration", 0) / 60.0
+            traffic_score = _route_traffic_score(distance_km, duration_min)
+            if traffic_score < best_score:
+                best_score = traffic_score
+                best_route = route
+                best_result = {
+                    "distance": distance_km,
+                    "duration": duration_min,
+                    "traffic_score": traffic_score,
+                    "start": {"lon": start[0], "lat": start[1]},
+                    "end": {"lon": end[0], "lat": end[1]},
+                    "start_address": reverse_geocode(start[0], start[1]),
+                    "end_address": reverse_geocode(end[0], end[1]),
+                    "route_coords": _extract_route_coords(route),
+                }
 
-        result = {
-            "distance": distance_km,
-            "duration": duration_min,
-            "traffic_score": traffic_score,
-            "start": {"lon": start[0], "lat": start[1]},
-            "end": {"lon": end[0], "lat": end[1]},
-            "start_address": reverse_geocode(start[0], start[1]),
-            "end_address": reverse_geocode(end[0], end[1]),
-            "route_coords": route_coords,
-        }
+        result = best_result
     except Exception:
         # Fallback to straight-line distance
         distance_km = _haversine_km(start[0], start[1], end[0], end[1])
