@@ -146,6 +146,8 @@
             map.setZoom(13);
             const info = document.getElementById('route-info');
             info.innerHTML =
+                `<strong>Откуда:</strong> ${route.start_address || '—'}<br>` +
+                `<strong>Куда:</strong> ${route.end_address || '—'}<br>` +
                 `<strong>Расстояние:</strong> ${route.distance != null ? route.distance.toFixed(1) : '—'} км<br>` +
                 `<strong>Время:</strong> ${route.duration != null ? route.duration.toFixed(0) : '—'} мин<br>` +
                 `<strong>Коэффициент пробок:</strong> ${route.traffic_score != null ? route.traffic_score.toFixed(2) : '—'}`;
