@@ -2,290 +2,50 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>BotDrivee Assistant</title>
-    <style>
-        #map {
-            width: 100%;
-            max-width: 600px;
-            height: 320px;
-            margin-top: 10px;
-            margin-left: auto;
-            margin-right: auto;
-            display: block;
-        }
-        #orders {
-            border: 1px solid #ccc;
-            padding: 10px;
-            border-radius: 6px;
-        }
-        .controls {
-            margin: 10px 0;
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-        .btn-mode {
-            padding: 6px 14px;
-            border: 1px solid #ccc;
-            background: #fff;
-            cursor: pointer;
-            border-radius: 4px;
-            font-size: 14px;
-        }
-        .btn-mode.active {
-            background: #007bff;
-            color: #fff;
-            border-color: #007bff;
-        }
-        .btn-mode:hover {
-            background: #f0f0f0;
-        }
-        .btn-mode.active:hover {
-            background: #0056b3;
-        }
-        .voice {
-            background: #10b981;
-            color: #fff;
-            border-radius: 50%;
-            width: 44px;
-            height: 44px;
-            padding: 0;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 18px;
-            line-height: 1;
-        }
-        .voice.recording {
-            background: #ef4444;
-            animation: pulse 1.5s infinite;
-        }
-        @keyframes pulse {
-            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
-            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-        }
-        #route-info {
-            margin-top: 10px;
-            padding: 10px;
-            background: #f8f9fa;
-            border-radius: 6px;
-            border: 1px solid #e9ecef;
-            display: none;
-        }
-    </style>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Drivee Assistant</title>
+    <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
-    <h1>Drivee Assistant</h1>
-    <div class="controls">
-        <button onclick="fetchAction('best_order')">Подбор заказа</button>
-        <button onclick="fetchAction('price_estimate')">Оценка цены</button>
-        <button onclick="toggleOrders()">Список заказов</button>
-        <button onclick="toggleDriverLocation()">Моя локация</button>
-        <button class="voice" id="voiceBtn" onclick="toggleVoiceRecording()" title="Голосовой запрос">🎤</button>
-        <button class="btn-mode" id="mode-normal" onclick="setMapMode('normal')">Обычная карта</button>
-        <button class="btn-mode active" id="mode-traffic" onclick="setMapMode('traffic')">Загруженность дорог</button>
+<div class="page">
+    <header class="app-header">
+        <h1>Drivee Assistant</h1>
+    </header>
+
+    <div class="toolbar">
+        <button class="btn" type="button" data-action="best_order">Подбор заказа</button>
+        <button class="btn" type="button" data-action="price_estimate">Оценка цены</button>
+        <button class="btn" type="button" data-action="orders">Список заказов</button>
+        <button class="btn" type="button" data-action="geo">Моя локация</button>
+        <button class="voice" id="voiceBtn" type="button" data-action="voice" title="Голосовой запрос">🎤</button>
+        <button class="btn" id="mode-normal" type="button" data-action="mode" data-mode="normal">Обычная карта</button>
+        <button class="btn active" id="mode-traffic" type="button" data-action="mode" data-mode="traffic">Загруженность дорог</button>
     </div>
-    <hr>
-    <div id="response"></div>
-    <div id="route-info"></div>
-    <div id="map"></div>
-    <div id="orders" style="display:none; margin-top:10px;"></div>
 
-    <script>
-        let map;
-        let routeLines = [];
-        let currentMode = 'traffic';
+    <div class="location-bar">
+        <input type="text" id="locAddress" placeholder="Адрес вручную, например: Якутск, проспект Ленина, 1">
+        <button class="btn" type="button" data-action="set-address">Установить вручную</button>
+        <button class="btn" type="button" data-action="current-location">Текущая локация</button>
+    </div>
 
-        function initMap() {
-            map = new mapgl.Map('map', {
-                key: '1b17b86f-9241-4640-a1f4-ac199467aae6',
-                center: [129.73, 62.03],
-                zoom: 12,
-                // Включаем слой загруженности дорог сразу при загрузке карты
-                // и добавляем стандартную кнопку управления пробками.
-                trafficOn: true,
-                trafficControl: 'topRight',
-            });
-            setMapMode('traffic');
-        }
+    <div class="car-bar">
+        <input type="text" id="carQuery" placeholder="Авто, например: Camry">
+        <span id="carTitle" class="car-title"></span>
+    </div>
 
-        function setMapMode(mode) {
-            currentMode = mode;
-            document.getElementById('mode-normal').classList.toggle('active', mode === 'normal');
-            document.getElementById('mode-traffic').classList.toggle('active', mode === 'traffic');
-            // В MapGL JS API нет класса mapgl.Traffic — слой пробок
-            // включается и выключается методами карты showTraffic / hideTraffic.
-            if (mode === 'traffic') {
-                map.showTraffic();
-            } else {
-                map.hideTraffic();
-            }
-        }
+    <div class="price-bar">
+        <input type="text" id="pickup" placeholder="Откуда (для оценки цены)">
+        <input type="text" id="dropoff" placeholder="Куда (для оценки цены)">
+    </div>
 
-        function clearRoute() {
-            routeLines.forEach((line) => line.destroy());
-            routeLines = [];
-            document.getElementById('route-info').style.display = 'none';
-        }
+    <div id="response" class="status-panel"></div>
+    <div id="route-info" class="route-panel" hidden></div>
+    <div id="map" class="map-canvas"></div>
+    <div id="orders" class="orders-panel" hidden></div>
+</div>
 
-        function segmentColor(index, total, traffic) {
-            // Окраска линии маршрута в зависимости от загруженности дорог:
-            // зелёный — свободное движение, жёлтый — умеренные пробки, красный — сильные пробки.
-            if (traffic <= 1.3) return '#28a745';   // зелёный — низкая загруженность
-            if (traffic <= 1.7) return '#007bff';   // синий — умеренная загруженность
-            return '#dc3545';                        // красный — высокая загруженность
-        }
-
-        function drawRoute(route) {
-            clearRoute();
-            const coords = route.route_coords || [];
-            if (coords.length < 2) {
-                if (route.start && route.end) {
-                    const line = new mapgl.Polyline(map, {
-                        coordinates: [
-                            [route.start.lon, route.start.lat],
-                            [route.end.lon, route.end.lat],
-                        ],
-                        color: segmentColor(0, 1, route.traffic_score),
-                        width: 4,
-                    });
-                    routeLines.push(line);
-                }
-                return;
-            }
-            const polylineCoords = coords.map(c => [c.lon, c.lat]);
-            // Разбиваем линию на несколько сегментов и красим каждый в свой цвет.
-            const segmentCount = Math.min(6, Math.max(2, Math.floor(polylineCoords.length / 50)));
-            for (let i = 0; i < segmentCount; i++) {
-                const startIdx = Math.floor((i / segmentCount) * (polylineCoords.length - 1));
-                const endIdx = Math.floor(((i + 1) / segmentCount) * (polylineCoords.length - 1));
-                const segment = polylineCoords.slice(startIdx, endIdx + 1);
-                if (segment.length < 2) continue;
-                const line = new mapgl.Polyline(map, {
-                    coordinates: segment,
-                    color: segmentColor(i, segmentCount, route.traffic_score),
-                    width: 5,
-                });
-                routeLines.push(line);
-            }
-            new mapgl.Marker(map, {coordinates: [route.start.lon, route.start.lat]});
-            new mapgl.Marker(map, {coordinates: [route.end.lon, route.end.lat]});
-            map.setCenter([route.start.lon, route.start.lat]);
-            map.setZoom(13);
-            const info = document.getElementById('route-info');
-            info.innerHTML =
-                `<strong>Откуда:</strong> ${route.start_address || '—'}<br>` +
-                `<strong>Куда:</strong> ${route.end_address || '—'}<br>` +
-                `<strong>Расстояние:</strong> ${route.distance != null ? route.distance.toFixed(1) : '—'} км<br>` +
-                `<strong>Время:</strong> ${route.duration != null ? route.duration.toFixed(0) : '—'} мин`;
-            info.style.display = 'block';
-        }
-    </script>
-    <script src="https://mapgl.2gis.com/api/js/v1?callback=initMap" async defer></script>
-    <script>
-        async function fetchAction(action) {
-            const res = await fetch(`/api/button?action=${action}`, {method: 'POST'});
-            const data = await res.json();
-            const box = document.getElementById('response');
-            if (data.status !== 'success') {
-                box.innerText = 'Ошибка: ' + (data.data || 'неизвестная');
-                return;
-            }
-            if (action === 'best_order') {
-                const o = data.data || {};
-                const r = o.route || {};
-                box.innerText =
-                    `Лучший заказ №${o.id}\n` +
-                    `Откуда: ${o.pickup}\n` +
-                    `Куда: ${o.dropoff}\n` +
-                    `Цена: ${o.price} ₽\n` +
-                    `Расстояние: ${r.distance != null ? r.distance.toFixed(1) : '—'} км\n` +
-                    `Время в пути: ${r.duration != null ? r.duration.toFixed(0) : '—'} мин`;
-                if (map && r.start && r.end) {
-                    // drawRoute отрисовывает маркеры, линию маршрута по реальным
-                    // дорогам (из route_coords ответа 2GIS API) или прямую линию,
-                    // если геометрии маршрута нет, и заполняет информационный блок.
-                    drawRoute(r);
-                }
-            } else if (action === 'price_estimate') {
-                box.innerText = `Оценочная цена: ${data.data.price} ₽`;
-            } else {
-                box.innerText = JSON.stringify(data);
-            }
-        }
-
-        async function toggleOrders() {
-            const box = document.getElementById('orders');
-            if (box.style.display === 'none' || !box.dataset.loaded) {
-                const res = await fetch(`/api/button?action=list_orders`, {method: 'POST'});
-                const data = await res.json();
-                if (data.status === 'success') {
-                    const list = data.data || [];
-                    box.innerHTML = '<h3>Список заказов</h3>' +
-                        list.map(o => `<div>№${o.id}: ${o.pickup} → ${o.dropoff} — ${o.price} ₽</div>`).join('');
-                    box.dataset.loaded = '1';
-                } else {
-                    box.innerHTML = 'Не удалось загрузить список заказов';
-                }
-                box.style.display = 'block';
-            } else {
-                box.style.display = 'none';
-            }
-        }
-
-        let voiceRecording = false;
-
-        async function toggleDriverLocation() {
-            if (navigator.geolocation) {
-                navigator.geolocation.getCurrentPosition(async (pos) => {
-                    const {latitude, longitude} = pos.coords;
-                    try {
-                        const res = await fetch('/api/location', {
-                            method: 'POST',
-                            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-                            body: 'lon=' + longitude + '&lat=' + latitude
-                        });
-                        const data = await res.json();
-                        if (data.status === 'success') {
-                            const box = document.getElementById('response');
-                            box.innerText = 'Местоположение обновлено: ' + (data.address || '—');
-                            box.style.display = 'block';
-                        }
-                    } catch (e) {
-                        document.getElementById('response').innerText = 'Ошибка трекинга: ' + e.message;
-                        document.getElementById('response').style.display = 'block';
-                    }
-                }, (err) => {
-                    document.getElementById('response').innerText = 'Не удалось получить геолокацию браузера';
-                    document.getElementById('response').style.display = 'block';
-                });
-            } else {
-                document.getElementById('response').innerText = 'Геолокация не поддерживается браузером';
-                document.getElementById('response').style.display = 'block';
-            }
-        }
-
-        async function toggleVoiceRecording() {
-            const btn = document.getElementById('voiceBtn');
-            if (!voiceRecording) {
-                voiceRecording = true;
-                btn.classList.add('recording');
-                const box = document.getElementById('response');
-                box.innerText = 'Голосовой ввод активирован (имитация записи)...';
-                box.style.display = 'block';
-                setTimeout(async () => {
-                    voiceRecording = false;
-                    btn.classList.remove('recording');
-                    box.innerText = 'Голосовая команда обработана. Используйте /api/voice с audio_file для полной обработки.';
-                    box.style.display = 'block';
-                }, 2000);
-            } else {
-                voiceRecording = false;
-                btn.classList.remove('recording');
-            }
-        }
-    </script>
+<script>window.APP = { mapKey: "{{ map_key }}" };</script>
+<script src="https://mapgl.2gis.com/api/js/v1"></script>
+<script src="/static/js/app.js?v=9"></script>
 </body>
 </html>

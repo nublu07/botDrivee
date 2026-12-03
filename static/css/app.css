@@ -1,0 +1,135 @@
+:root {
+    --color-bg: #ffffff;
+    --color-text: #111111;
+    --color-muted: #555555;
+    --color-border: #cccccc;
+    --color-panel: #f8f9fa;
+    --color-accent: #007bff;
+    --color-voice: #10b981;
+    --color-voice-on: #ef4444;
+    --space-xs: 6px;
+    --space-sm: 8px;
+    --space-md: 10px;
+    --radius: 6px;
+    --font: system-ui, -apple-system, Segoe UI, sans-serif;
+    --map-height: 360px;
+}
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: var(--font);
+    color: var(--color-text);
+    background: var(--color-bg);
+}
+
+.page {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--space-md);
+}
+
+.app-header {
+    margin-bottom: var(--space-md);
+}
+
+.app-header h1 {
+    margin: 0;
+    font-size: 1.4rem;
+    font-weight: 600;
+}
+
+.toolbar,
+.location-bar,
+.price-bar,
+.car-bar {
+    display: flex;
+    gap: var(--space-sm);
+    align-items: center;
+    flex-wrap: wrap;
+    margin: var(--space-md) 0;
+}
+
+.btn {
+    padding: var(--space-xs) 14px;
+    border: 1px solid var(--color-border);
+    background: var(--color-bg);
+    color: var(--color-text);
+    cursor: pointer;
+    border-radius: var(--radius);
+    font-size: 14px;
+}
+
+.btn.active {
+    background: var(--color-accent);
+    color: #fff;
+    border-color: var(--color-accent);
+}
+
+.voice {
+    background: var(--color-voice);
+    color: #fff;
+    border: 0;
+    border-radius: 50%;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    cursor: pointer;
+}
+
+.voice.recording {
+    background: var(--color-voice-on);
+}
+
+.location-bar input,
+.price-bar input,
+.car-bar input {
+    padding: var(--space-xs);
+    font-size: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    min-width: 180px;
+    flex: 1;
+}
+
+.car-title {
+    color: var(--color-muted);
+    font-size: 14px;
+    min-width: 160px;
+}
+
+.status-panel,
+.route-panel,
+.orders-panel {
+    margin-top: var(--space-md);
+    padding: var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    background: var(--color-panel);
+    white-space: pre-wrap;
+}
+
+.route-panel[hidden],
+.orders-panel[hidden] {
+    display: none;
+}
+
+.map-canvas {
+    position: relative;
+    width: 100%;
+    height: var(--map-height);
+    margin-top: var(--space-md);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    background: var(--color-panel);
+}

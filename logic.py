@@ -1,12 +1,10 @@
+import re
+
 from data import ORDERS
-from services.fuel_service import get_fuel_consumption
-from services.traffic_service import get_route_data
+from services.fuel_service import estimate_fuel, get_car, resolve_car
 from services.location_service import get_driver_location, set_driver_location
 from services.price_service import calculate_dynamic_price
-from services.deepseek_service import call_deepseek
-
-# Глобальное хранилище результатов голосовых запросов для фронта
-LAST_VOICE_RESULT = {}
+from services.twogis_service import geocode, get_route_data
 
 
 def _haversine_km(lon1, lat1, lon2, lat2):
@@ -20,83 +18,159 @@ def _haversine_km(lon1, lat1, lon2, lat2):
     return 2 * r * math.asin(math.sqrt(a))
 
 
-def get_best_order(car_model: str, driver_lon: float | None = None, driver_lat: float | None = None):
-    """
-    Подобрать лучший заказ для таксиста.
-
-    Если переданы координаты водителя — учитывает расстояние до точки подачи
-    (pickup) и выбирает заказ с максимальной прибылью с учётом близости к водителю.
-    Если координаты не переданы — используется старая логика (только прибыль).
-    """
-    best_order = None
-    max_score = -float("inf")
-    driver_loc = (driver_lon, driver_lat) if driver_lon is not None and driver_lat is not None else get_driver_location()
+def get_best_order(car_model: str = "", driver_lon: float | None = None, driver_lat: float | None = None):
+    if car_model:
+        resolve_car(car_model)
+    best = None
+    max_net = -float("inf")
+    driver_loc = (
+        (driver_lon, driver_lat)
+        if driver_lon is not None and driver_lat is not None
+        else get_driver_location()
+    )
 
     for order in ORDERS:
-        route = get_route_data(order["pickup"], order["dropoff"])
-        dist = route.get("distance")
-        if not dist:
+        start = geocode(order["pickup"])
+        end = geocode(order["dropoff"])
+        if not start or not end:
             continue
-        traffic_factor = route.get("traffic_score", 1.0)
-        cost = get_fuel_consumption(car_model, dist, traffic_factor)
-        profit = order["price"] - cost
-
-        score = profit
+        trip_km = _haversine_km(start[0], start[1], end[0], end[1])
+        if trip_km <= 0:
+            continue
+        approach_km = 0.0
         if driver_loc:
-            pickup_coords = geocode_order_pickup(order["pickup"])
-            if pickup_coords:
-                dist_to_pickup = _haversine_km(driver_loc[0], driver_loc[1], pickup_coords[0], pickup_coords[1])
-                # Ближе к точке подачи = выше приоритет (вес 0.3 от прибыли)
-                proximity_bonus = max(0, (10 - dist_to_pickup) / 10) * profit * 0.3
-                score = profit + proximity_bonus
+            approach_km = _haversine_km(driver_loc[0], driver_loc[1], start[0], start[1])
+        fuel = estimate_fuel(approach_km + trip_km, 1.0)
+        net = order["price"] - fuel["rub"]
+        if net > max_net:
+            max_net = net
+            best = {"order": order, "net": net}
 
-        if score > max_score:
-            max_score = score
-            best_order = dict(order)
-            best_order["route"] = route
-            best_order["profit"] = profit
-            best_order["score"] = score
+    if not best:
+        return None
 
-    return best_order
+    return _pack_order(best["order"], driver_loc)
 
 
-def geocode_order_pickup(address: str):
-    """Получить координаты точки подачи заказа (кешируемый геокодер 2GIS)."""
-    from services.twogis_service import geocode
-    return geocode(address)
+def _locate(address: str):
+    point = geocode(address)
+    if point:
+        return point
+    simpler = re.sub(r",?\s*(строение|корпус|ст\.?)\s*\d+", "", address, flags=re.I).strip(" ,")
+    if simpler != address:
+        return geocode(simpler)
+    return None
+
+
+def find_order_for_route(pickup: str, dropoff: str, car_model: str = "", driver_lon=None, driver_lat=None):
+    if car_model:
+        resolve_car(car_model)
+    driver_loc = (
+        (driver_lon, driver_lat)
+        if driver_lon is not None and driver_lat is not None
+        else get_driver_location()
+    )
+    want_start = _locate(pickup)
+    want_end = _locate(dropoff)
+    if not want_start or not want_end:
+        return None
+
+    best_fit = None
+    for order in ORDERS:
+        start = geocode(order["pickup"])
+        end = geocode(order["dropoff"])
+        if not start or not end:
+            continue
+        gap_start = _haversine_km(want_start[0], want_start[1], start[0], start[1])
+        gap_end = _haversine_km(want_end[0], want_end[1], end[0], end[1])
+        if gap_start <= 1.5 and gap_end <= 1.5:
+            approach = 0.0
+            if driver_loc:
+                approach = _haversine_km(driver_loc[0], driver_loc[1], start[0], start[1])
+            trip = _haversine_km(start[0], start[1], end[0], end[1])
+            net = order["price"] - estimate_fuel(approach + trip, 1.0)["rub"]
+            if best_fit is None or net > best_fit[0]:
+                best_fit = (net, order)
+
+    if best_fit:
+        result = _pack_order(best_fit[1], driver_loc)
+        result["asked_pickup"] = pickup
+        result["asked_dropoff"] = dropoff
+        result["custom_route"] = False
+        return result
+
+    route = get_route_data(
+        pickup,
+        dropoff,
+        driver_lon=driver_loc[0] if driver_loc else None,
+        driver_lat=driver_loc[1] if driver_loc else None,
+    )
+    distance = route.get("distance")
+    if not distance:
+        distance = _haversine_km(want_start[0], want_start[1], want_end[0], want_end[1])
+        if driver_loc:
+            distance += _haversine_km(driver_loc[0], driver_loc[1], want_start[0], want_start[1])
+    quote = calculate_dynamic_price(pickup, dropoff)
+    fuel = estimate_fuel(distance, route.get("traffic_score") or 1.0)
+    car = get_car()
+    price = quote.get("price")
+    if price is None:
+        price = round(200 + distance * 10.5 / 100 * 76)
+    return {
+        "id": None,
+        "pickup": pickup,
+        "dropoff": dropoff,
+        "price": price,
+        "net": round(price - fuel["rub"], 2),
+        "fuel_liters": fuel["liters"],
+        "fuel_rub": fuel["rub"],
+        "fuel_km": fuel["km"],
+        "car_title": car["title"],
+        "car_year": car["year"],
+        "route": route,
+        "asked_pickup": pickup,
+        "asked_dropoff": dropoff,
+        "custom_route": True,
+    }
+
+
+def _pack_order(order, driver_loc):
+    route = get_route_data(
+        order["pickup"],
+        order["dropoff"],
+        driver_lon=driver_loc[0] if driver_loc else None,
+        driver_lat=driver_loc[1] if driver_loc else None,
+    )
+    distance = route.get("distance")
+    if not distance:
+        start = geocode(order["pickup"])
+        end = geocode(order["dropoff"])
+        distance = _haversine_km(start[0], start[1], end[0], end[1]) if start and end else 0
+        if driver_loc and start:
+            distance += _haversine_km(driver_loc[0], driver_loc[1], start[0], start[1])
+    fuel = estimate_fuel(distance, route.get("traffic_score") or 1.0)
+    car = get_car()
+    result = dict(order)
+    result["net"] = round(order["price"] - fuel["rub"], 2)
+    result["fuel_liters"] = fuel["liters"]
+    result["fuel_rub"] = fuel["rub"]
+    result["fuel_km"] = fuel["km"]
+    result["car_title"] = car["title"]
+    result["car_year"] = car["year"]
+    result["route"] = route
+    result["custom_route"] = False
+    return result
 
 
 def get_estimated_price(pickup_point: str, dropoff_point: str = None):
-    """
-    Динамическая оценка цены на основе схожих по маршруту и расстоянию заказов.
-    Если dropoff_point не передан — возвращает базовую цену 450.
-    """
     if not dropoff_point:
         return 450.0
-    result = calculate_dynamic_price(pickup_point, dropoff_point)
-    return result.get("price", 450.0)
+    return calculate_dynamic_price(pickup_point, dropoff_point).get("price", 450.0)
 
 
 def get_estimated_price_detailed(pickup_point: str, dropoff_point: str):
-    """Подробная динамическая оценка цены с детализацией."""
     return calculate_dynamic_price(pickup_point, dropoff_point)
 
 
 def set_driver_location_api(lon: float, lat: float):
-    """Установить местоположение водителя через API."""
     return set_driver_location(lon, lat)
-
-
-def call_llm(prompt: str):
-    """Обращение к нейросети (DeepSeek fallback при ошибке локальной LLM)."""
-    try:
-        import requests
-        response = requests.post(
-            "http://localhost:11434/api/generate",
-            json={"model": "qwen3:27b", "prompt": prompt, "stream": False},
-            timeout=5,
-        )
-        return response.json().get("response", "Error")
-    except Exception:
-        # Fallback на DeepSeek API
-        return call_deepseek(prompt, system_prompt="Ты помощник сервиса такси botDrivee. Отвечай по-русски кратко и по существу.")

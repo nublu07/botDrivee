@@ -1,194 +1,140 @@
 import os
-import sys
-import asyncio
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CACHE_DIR = os.path.join(BASE_DIR, "cache")
-os.makedirs(CACHE_DIR, exist_ok=True)
-
-sys.dont_write_bytecode = True
-
-import sqlite3
-import requests
-
-from fastapi import FastAPI, Request, Form
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Request, Form, UploadFile, File
+from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
-
-sys.dont_write_bytecode = False
-sys.pycache_prefix = CACHE_DIR
+from fastapi.staticfiles import StaticFiles
 
 import logic
-from data import ORDERS, CAR_MODELS
+import database
+from config import CACHE_DIR, STATIC_DIR, TEMPLATES_DIR, TWOGIS_KEY
+from services.voice_agent import process_voice_request, process_text_command
 
-try:
-    from services.voice_agent import process_voice_request
-    VOICE_AVAILABLE = True
-except Exception:
-    VOICE_AVAILABLE = False
-
-try:
-    from services.navigation_agent import track_driver_location, get_current_driver_info, get_navigation_route
-    NAV_AVAILABLE = True
-except Exception:
-    NAV_AVAILABLE = False
-
-try:
-    from services.location_service import set_driver_location, get_driver_location, geocode_address, get_driver_address
-    LOC_AVAILABLE = True
-except Exception:
-    LOC_AVAILABLE = False
-
-sys.pycache_prefix = None
+os.makedirs(CACHE_DIR, exist_ok=True)
+os.makedirs(STATIC_DIR, exist_ok=True)
 
 app = FastAPI()
-templates = Jinja2Templates(directory="templates")
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+app.mount("/cache", StaticFiles(directory=CACHE_DIR), name="cache")
 
-LAST_VOICE_RESULT = {}
+database.init_db()
+
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return templates.TemplateResponse(request, "index.html")
+    return templates.TemplateResponse(
+        request,
+        "index.html",
+        {"map_key": TWOGIS_KEY},
+    )
+
+
+@app.post("/api/car")
+async def api_car(query: str = Form("")):
+    from services.fuel_service import resolve_car
+    car = resolve_car(query)
+    return {"status": "success", "data": car}
 
 
 @app.post("/api/button")
-async def button_action(action: str = Form(None)):
+async def button_action(action: str = Form(None), car: str = Form("")):
     if action == "best_order":
         driver_loc = logic.get_driver_location()
-        res = logic.get_best_order("Toyota Camry 2020",
-                                   driver_lon=driver_loc[0] if driver_loc else None,
-                                   driver_lat=driver_loc[1] if driver_loc else None)
+        res = logic.get_best_order(
+            car,
+            driver_lon=driver_loc[0] if driver_loc else None,
+            driver_lat=driver_loc[1] if driver_loc else None,
+        )
+        if not res:
+            return {"status": "error", "data": "Нет доступных заказов"}
         return {"status": "success", "data": res}
     if action == "list_orders":
-        return {"status": "success", "data": ORDERS}
+        return {"status": "success", "data": database.get_orders()}
     if action == "price_estimate":
         res = logic.get_estimated_price("Point A")
         return {"status": "success", "data": {"price": res}}
-
     return {"status": "error", "data": "Unknown action"}
 
 
 @app.post("/api/price")
 async def api_price(pickup: str = Form(...), dropoff: str = Form(...)):
-    """Динамическая оценка цены на основе схожих заказов."""
     result = logic.get_estimated_price_detailed(pickup, dropoff)
     return {"status": "success", "data": result}
 
 
 @app.post("/api/orders")
 async def api_orders():
-    """Полный список заказов."""
-    return {"status": "success", "data": ORDERS}
-
-
-@app.post("/api/car-models")
-async def api_car_models():
-    """Доступные модели автомобилей."""
-    return {"status": "success", "data": CAR_MODELS}
+    return {"status": "success", "data": database.get_orders()}
 
 
 @app.post("/api/location")
 async def api_location(lon: float = Form(...), lat: float = Form(...)):
-    """Установить текущее местоположение таксиста (трекинг)."""
-    if LOC_AVAILABLE:
-        set_driver_location(lon, lat)
-        try:
-            from services.twogis_service import reverse_geocode
-            address = reverse_geocode(lon, lat)
-        except Exception:
-            address = None
-        return {
-            "status": "success",
-            "location": {"lon": lon, "lat": lat},
-            "address": address or "Адрес не определён",
-        }
-    return {"status": "error", "data": "Location service unavailable"}
+    logic.set_driver_location_api(lon, lat)
+    from services.twogis_service import reverse_geocode
+    address = reverse_geocode(lon, lat)
+    return {
+        "status": "success",
+        "location": {"lon": lon, "lat": lat},
+        "address": address or "Адрес не определён",
+    }
 
 
 @app.post("/api/location/current")
 async def api_location_current():
-    """Получить текущее местоположение таксиста."""
-    if LOC_AVAILABLE:
-        loc = logic.get_driver_location()
-        if not loc:
-            return {"status": "no_location", "message": "Местоположение не задано"}
-        try:
-            from services.twogis_service import reverse_geocode
-            address = reverse_geocode(loc[0], loc[1])
-        except Exception:
-            address = None
-        return {
-            "status": "success",
-            "location": {"lon": loc[0], "lat": loc[1]},
-            "address": address or "Адрес не определён",
-        }
-    return {"status": "error", "data": "Location service unavailable"}
+    loc = logic.get_driver_location()
+    if not loc:
+        return {"status": "no_location", "message": "Местоположение не задано"}
+    from services.twogis_service import reverse_geocode
+    address = reverse_geocode(loc[0], loc[1])
+    return {
+        "status": "success",
+        "location": {"lon": loc[0], "lat": loc[1]},
+        "address": address or "Адрес не определён",
+    }
 
 
-@app.post("/api/geocode")
-async def api_geocode(address: str = Form(...)):
-    """Определить координаты по адресу (2GIS Geocoder API)."""
-    if LOC_AVAILABLE:
-        coords = geocode_address(address)
-        return {"status": "success", "address": address, "coordinates": coords}
-    return {"status": "error", "data": "Location service unavailable"}
-
-
-@app.post("/api/reverse-geocode")
-async def api_reverse_geocode(lon: float = Form(...), lat: float = Form(...)):
-    """Определить адрес по координатам (2GIS Reverse Geocoder)."""
-    if LOC_AVAILABLE:
-        address = get_driver_address(lon, lat)
-        return {"status": "success", "coordinates": {"lon": lon, "lat": lat}, "address": address}
-    return {"status": "error", "data": "Location service unavailable"}
+@app.post("/api/location/address")
+async def api_location_address(address: str = Form(...)):
+    from services.location_service import geocode_address, set_driver_location, get_driver_address
+    coords = geocode_address(address)
+    if not coords:
+        return {"status": "error", "data": "Адрес не найден"}
+    set_driver_location(coords[0], coords[1])
+    return {
+        "status": "success",
+        "location": {"lon": coords[0], "lat": coords[1]},
+        "address": get_driver_address(coords[0], coords[1]) or address,
+    }
 
 
 @app.post("/api/voice")
-async def api_voice(audio_file: str = Form(...)):
-    """Обработка голосового запроса: STT -> классификация -> алгоритм/DeepSeek -> TTS."""
-    global LAST_VOICE_RESULT
-    if not VOICE_AVAILABLE:
-        return {"status": "error", "data": "Voice agent unavailable"}
-    result = await process_voice_request(audio_file, output_audio="response.mp3")
-    LAST_VOICE_RESULT = result
-    return {"status": "success", "data": result}
+async def api_voice(audio_file: UploadFile = File(...), car: str = Form("")):
+    if car.strip():
+        from services.fuel_service import resolve_car
+        resolve_car(car)
+    input_path = os.path.join(CACHE_DIR, "voice_input.webm")
+    with open(input_path, "wb") as f:
+        f.write(await audio_file.read())
+    output_path = os.path.join(CACHE_DIR, "response.mp3")
+    result = await process_voice_request(input_path, output_audio=output_path)
+    if result.get("status") == "success" and result.get("audio_file"):
+        result["audio_url"] = "/cache/response.mp3"
+    return {"status": result.get("status", "success"), "data": result}
 
 
-@app.get("/api/voice/result")
-async def api_voice_result():
-    """Получить последний результат голосового запроса."""
-    return {"status": "success", "data": LAST_VOICE_RESULT}
-
-
-@app.post("/api/navigation/route")
-async def api_navigation_route(start: str = Form(...), end: str = Form(...)):
-    """Построить навигационный маршрут между двумя точками."""
-    if NAV_AVAILABLE:
-        result = get_navigation_route(start, end)
-        return {"status": "success", "data": result}
-    return {"status": "error", "data": "Navigation service unavailable"}
-
-
-@app.post("/api/navigation/track")
-async def api_navigation_track(lon: float = Form(...), lat: float = Form(...)):
-    """Трекинг местоположения таксиста с определением адреса."""
-    if NAV_AVAILABLE:
-        result = track_driver_location(lon, lat)
-        return {"status": "success", "data": result}
-    return {"status": "error", "data": "Navigation service unavailable"}
-
-
-@app.post("/api/navigation/current")
-async def api_navigation_current():
-    """Текущая информация о местоположении водителя."""
-    if NAV_AVAILABLE:
-        result = get_current_driver_info()
-        return {"status": "success", "data": result}
-    return {"status": "error", "data": "Navigation service unavailable"}
+@app.post("/api/voice/command")
+async def api_voice_command(text: str = Form(...), car: str = Form("")):
+    if car.strip():
+        from services.fuel_service import resolve_car
+        resolve_car(car)
+    result = process_text_command(text)
+    return {"status": result.get("status", "success"), "data": result}
 
 
 if __name__ == "__main__":
+    import threading
     import uvicorn
+    threading.Thread(target=lambda: __import__("voice").warmup_model(), daemon=True).start()
     host = "0.0.0.0" if os.getenv("PORT") else "127.0.0.1"
     port = int(os.getenv("PORT", 8000))
-    uvicorn.run(app, host=host, port=port)
+    uvicorn.run("main:app", host=host, port=port, reload=False)
