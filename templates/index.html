@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
-    <link rel="stylesheet" href="/static/css/app.css?v=4">
+    <link rel="stylesheet" href="/static/css/app.css?v=5">
 </head>
 <body>
 <div class="page">
@@ -18,6 +18,12 @@
         <img class="logo" src="/static/drivee-icon.svg" width="36" height="36" alt="">
         <h1>Drivee Assistant</h1>
     </header>
+
+    <div class="shift-bar">
+        <button class="btn" type="button" data-action="shift-start">Начать смену</button>
+        <a class="btn" href="/api/shift/log">Скачать лог</a>
+        <span id="shiftStatus" class="car-title">Файлы смены лежат в папке final_shift</span>
+    </div>
 
     <div class="toolbar">
         <button class="btn" type="button" data-action="best_order">Подбор заказа</button>
@@ -53,6 +59,6 @@
 
 <script>window.APP = { mapKey: "{{ map_key }}" };</script>
 <script src="https://mapgl.2gis.com/api/js/v1"></script>
-<script src="/static/js/app.js?v=9"></script>
+<script src="/static/js/app.js?v=11"></script>
 </body>
 </html>

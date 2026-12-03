@@ -14,6 +14,8 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 OLLAMA_FALLBACK_MODEL = os.getenv("OLLAMA_FALLBACK_MODEL", "gemma4:12b")
 
+SHIFT_DIR = os.path.join(BASE_DIR, "final_shift")
+LOG_PATH = os.path.join(BASE_DIR, "log.csv")
 YAKUTSK_CENTER = (129.732, 62.027)
 DEFAULT_CAR = "Toyota Camry 2020"
 FUEL_PRICE_RUB = 76

@@ -363,6 +363,11 @@
         if (!text || !window.speechSynthesis) return;
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = "ru-RU";
+        utter.rate = 1.08;
+        const voices = window.speechSynthesis.getVoices();
+        const ru = voices.filter(function (v) { return /ru/i.test(v.lang); });
+        const picked = ru.find(function (v) { return /svetlana|irina|daria/i.test(v.name); }) || ru[0];
+        if (picked) utter.voice = picked;
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utter);
     }
@@ -431,6 +436,7 @@
                     const form = new FormData();
                     form.append("audio_file", blob, "voice.webm");
                     form.append("car", (els.carQuery.value || "").trim());
+                    form.append("finished_at", new Date().toISOString());
                     try {
                         const res = await fetch("/api/voice", { method: "POST", body: form });
                         const data = await res.json();
@@ -490,7 +496,33 @@
         else if (action === "mode") setMapMode(btn.getAttribute("data-mode"));
         else if (action === "set-address") setLocationAddress();
         else if (action === "current-location") getCurrentLocation();
+        else if (action === "shift-start") startShift();
     });
+
+    const shiftStatus = document.getElementById("shiftStatus");
+    let shiftCursor = 0;
+    function sayShift(text) {
+        if (!text) return;
+        showText(text);
+        speak(text);
+    }
+    async function startShift() {
+        const res = await fetch("/api/shift/start", { method: "POST" });
+        const data = await res.json();
+        shiftStatus.textContent = data.message || "";
+        shiftCursor = 0;
+    }
+    setInterval(async function () {
+        try {
+            const res = await fetch("/api/shift/poll?after=" + shiftCursor);
+            const data = await res.json();
+            if (data.message && shiftStatus) shiftStatus.textContent = data.shift_ts ? data.message + " · " + data.shift_ts : data.message;
+            (data.phrases || []).forEach(function (item) {
+                shiftCursor = item.id;
+                sayShift(item.text);
+            });
+        } catch (e) {}
+    }, 300);
 
     bootMap();
     if (navigator.geolocation) {

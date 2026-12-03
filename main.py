@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 import logic
 import database
-from config import CACHE_DIR, STATIC_DIR, TEMPLATES_DIR, TWOGIS_KEY
+from config import CACHE_DIR, LOG_PATH, STATIC_DIR, TEMPLATES_DIR, TWOGIS_KEY
 from services.voice_agent import process_voice_request, process_text_command
 
 os.makedirs(CACHE_DIR, exist_ok=True)
@@ -113,7 +113,7 @@ async def api_location_address(address: str = Form(...)):
 
 
 @app.post("/api/voice")
-async def api_voice(audio_file: UploadFile = File(...), car: str = Form("")):
+async def api_voice(audio_file: UploadFile = File(...), car: str = Form(""), finished_at: str = Form("")):
     if car.strip():
         from services.fuel_service import resolve_car
         resolve_car(car)
@@ -121,7 +121,7 @@ async def api_voice(audio_file: UploadFile = File(...), car: str = Form("")):
     with open(input_path, "wb") as f:
         f.write(await audio_file.read())
     output_path = os.path.join(CACHE_DIR, "response.mp3")
-    result = await process_voice_request(input_path, output_audio=output_path)
+    result = await process_voice_request(input_path, output_audio=output_path, finished_at=finished_at)
     if result.get("status") == "success" and result.get("audio_file"):
         result["audio_url"] = "/cache/response.mp3"
     return {"status": result.get("status", "success"), "data": result}
@@ -134,6 +134,35 @@ async def api_voice_command(text: str = Form(...), car: str = Form("")):
         resolve_car(car)
     result = process_text_command(text)
     return {"status": result.get("status", "success"), "data": result}
+
+
+@app.post("/api/shift/upload")
+async def api_shift_upload(files: list[UploadFile] = File(...)):
+    from services.shift_sim import shift
+    for item in files:
+        shift.save_upload(item.filename or "shift.csv", await item.read())
+    ready = shift.load()
+    return {"status": "success" if ready else "error", "message": shift.message}
+
+
+@app.post("/api/shift/start")
+async def api_shift_start():
+    from services.shift_sim import shift
+    result = shift.start()
+    return {"status": "success" if result["ok"] else "error", "message": result["message"]}
+
+
+@app.get("/api/shift/poll")
+async def api_shift_poll(after: int = 0):
+    from services.shift_sim import shift
+    return shift.pull(after)
+
+
+@app.get("/api/shift/log")
+async def api_shift_log():
+    if not os.path.exists(LOG_PATH):
+        return {"status": "error", "message": "Лога ещё нет"}
+    return FileResponse(LOG_PATH, media_type="text/csv", filename="log.csv")
 
 
 if __name__ == "__main__":

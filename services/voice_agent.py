@@ -303,19 +303,20 @@ def process_text_command(text: str) -> dict:
     }
 
 
-async def process_voice_request(audio_path: str, output_audio: str = "response.mp3") -> dict:
-    from voice import speech_to_text, text_to_speech
+async def process_voice_request(audio_path: str, output_audio: str = "response.mp3", finished_at: str = "") -> dict:
+    from voice import speech_to_text
+    from services.shift_sim import shift
 
     try:
         recognized = speech_to_text(audio_path)
     except Exception as e:
         return {"status": "error", "step": "stt", "error": str(e), "reply": "Не удалось распознать речь."}
 
+    if shift.running:
+        result = shift.handle_driver(recognized, finished_at)
+        result["step"] = "completed"
+        return result
+
     result = process_text_command(recognized)
     result["step"] = "completed"
-    try:
-        await text_to_speech(result.get("reply") or result.get("error") or "", output_audio)
-        result["audio_file"] = output_audio
-    except Exception:
-        pass
     return result

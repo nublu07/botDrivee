@@ -37,7 +37,7 @@ def warmup_model():
     global _whisper_model
     from faster_whisper import WhisperModel
     if _whisper_model is None:
-        _whisper_model = WhisperModel("small", device="cpu", compute_type="int8")
+        _whisper_model = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=4)
     return _whisper_model
 
 
@@ -49,11 +49,12 @@ def speech_to_text(audio_path: str) -> str:
     segments, _ = model.transcribe(
         audio,
         language="ru",
-        beam_size=5,
-        best_of=5,
+        beam_size=1,
+        best_of=1,
         temperature=0.0,
         condition_on_previous_text=False,
-        initial_prompt="Я нахожусь по адресу Свердлова 18 строение 1. Двигаюсь в аэропорт. Подбери заказ по моему маршруту. Якутск.",
+        without_timestamps=True,
+        initial_prompt="Бери. Не надо. Пропусти. Повтори. Сколько я сегодня заработал. Подними ставку. Давай 500. Только короткие. Отмени фильтр.",
     )
     parts = []
     for segment in segments:
