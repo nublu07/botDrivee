@@ -6,8 +6,12 @@
     <style>
         #map {
             width: 100%;
-            height: 400px;
+            max-width: 600px;
+            height: 320px;
             margin-top: 10px;
+            margin-left: auto;
+            margin-right: auto;
+            display: block;
         }
         #orders {
             border: 1px solid #ccc;
@@ -40,6 +44,28 @@
         .btn-mode.active:hover {
             background: #0056b3;
         }
+        .voice {
+            background: #10b981;
+            color: #fff;
+            border-radius: 50%;
+            width: 44px;
+            height: 44px;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            line-height: 1;
+        }
+        .voice.recording {
+            background: #ef4444;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
         #route-info {
             margin-top: 10px;
             padding: 10px;
@@ -56,6 +82,8 @@
         <button onclick="fetchAction('best_order')">Подбор заказа</button>
         <button onclick="fetchAction('price_estimate')">Оценка цены</button>
         <button onclick="toggleOrders()">Список заказов</button>
+        <button onclick="toggleDriverLocation()">Моя локация</button>
+        <button class="voice" id="voiceBtn" onclick="toggleVoiceRecording()" title="Голосовой запрос">🎤</button>
         <button class="btn-mode" id="mode-normal" onclick="setMapMode('normal')">Обычная карта</button>
         <button class="btn-mode active" id="mode-traffic" onclick="setMapMode('traffic')">Загруженность дорог</button>
     </div>
@@ -204,6 +232,58 @@
                 box.style.display = 'block';
             } else {
                 box.style.display = 'none';
+            }
+        }
+
+        let voiceRecording = false;
+
+        async function toggleDriverLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(async (pos) => {
+                    const {latitude, longitude} = pos.coords;
+                    try {
+                        const res = await fetch('/api/location', {
+                            method: 'POST',
+                            headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+                            body: 'lon=' + longitude + '&lat=' + latitude
+                        });
+                        const data = await res.json();
+                        if (data.status === 'success') {
+                            const box = document.getElementById('response');
+                            box.innerText = 'Местоположение обновлено: ' + (data.address || '—');
+                            box.style.display = 'block';
+                        }
+                    } catch (e) {
+                        document.getElementById('response').innerText = 'Ошибка трекинга: ' + e.message;
+                        document.getElementById('response').style.display = 'block';
+                    }
+                }, (err) => {
+                    document.getElementById('response').innerText = 'Не удалось получить геолокацию браузера';
+                    document.getElementById('response').style.display = 'block';
+                });
+            } else {
+                document.getElementById('response').innerText = 'Геолокация не поддерживается браузером';
+                document.getElementById('response').style.display = 'block';
+            }
+        }
+
+        async function toggleVoiceRecording() {
+            const btn = document.getElementById('voiceBtn');
+            if (!voiceRecording) {
+                voiceRecording = true;
+                btn.classList.add('recording');
+                const box = document.getElementById('response');
+                box.innerText = 'Голосовой ввод активирован (имитация записи)...';
+                box.style.display = 'block';
+                setTimeout(async () => {
+                    voiceRecording = false;
+                    btn.classList.remove('recording');
+                    box.innerText = 'Голосовая команда обработана. Используйте /api/voice с audio_file для полной обработки.';
+                    box.style.display = 'block';
+                }, 2000);
+            } else {
+                voiceRecording = false;
+                btn.classList.remove('recording');
             }
         }
     </script>
