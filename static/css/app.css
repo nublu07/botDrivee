@@ -1,17 +1,17 @@
 :root {
-    --color-bg: #ffffff;
-    --color-text: #111111;
-    --color-muted: #555555;
-    --color-border: #cccccc;
-    --color-panel: #f8f9fa;
-    --color-accent: #007bff;
-    --color-voice: #10b981;
-    --color-voice-on: #ef4444;
+    --color-bg: #f6f8f2;
+    --color-text: #1e1e1e;
+    --color-muted: #373c46;
+    --color-border: rgba(55, 60, 70, 0.14);
+    --color-panel: #ffffff;
+    --color-accent: #96ea28;
+    --color-voice: #373c46;
+    --color-voice-on: #146414;
     --space-xs: 6px;
     --space-sm: 8px;
     --space-md: 10px;
-    --radius: 6px;
-    --font: system-ui, -apple-system, Segoe UI, sans-serif;
+    --radius: 14px;
+    --font: Inter, "Segoe UI", system-ui, sans-serif;
     --map-height: 360px;
 }
 
@@ -29,19 +29,33 @@ body {
 }
 
 .page {
-    max-width: 720px;
+    max-width: 760px;
     margin: 0 auto;
-    padding: var(--space-md);
+    padding: 20px 16px 28px;
 }
 
 .app-header {
-    margin-bottom: var(--space-md);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 18px;
+    box-shadow: 0 8px 24px rgba(30, 30, 30, 0.05);
+}
+
+.logo {
+    display: inline-flex;
+    flex: 0 0 auto;
 }
 
 .app-header h1 {
     margin: 0;
-    font-size: 1.4rem;
-    font-weight: 600;
+    font-size: 1.35rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
 }
 
 .toolbar,
@@ -52,22 +66,31 @@ body {
     gap: var(--space-sm);
     align-items: center;
     flex-wrap: wrap;
-    margin: var(--space-md) 0;
+    margin: 12px 0;
+    padding: 12px;
+    background: var(--color-panel);
+    border: 1px solid var(--color-border);
+    border-radius: 18px;
+    box-shadow: 0 8px 24px rgba(30, 30, 30, 0.05);
 }
 
 .btn {
-    padding: var(--space-xs) 14px;
+    padding: 10px 16px;
     border: 1px solid var(--color-border);
-    background: var(--color-bg);
+    background: #ffffff;
     color: var(--color-text);
     cursor: pointer;
-    border-radius: var(--radius);
-    font-size: 14px;
+    border-radius: 12px;
+    font: 600 14px/1.2 var(--font);
+}
+
+.btn:hover {
+    background: rgba(150, 234, 40, 0.22);
 }
 
 .btn.active {
     background: var(--color-accent);
-    color: #fff;
+    color: #1e1e1e;
     border-color: var(--color-accent);
 }
 
@@ -75,9 +98,9 @@ body {
     background: var(--color-voice);
     color: #fff;
     border: 0;
-    border-radius: 50%;
+    border-radius: 12px;
     width: 44px;
-    height: 44px;
+    height: 40px;
     padding: 0;
     display: inline-flex;
     align-items: center;
@@ -93,43 +116,52 @@ body {
 .location-bar input,
 .price-bar input,
 .car-bar input {
-    padding: var(--space-xs);
-    font-size: 14px;
+    padding: 10px 12px;
+    font: 400 14px/1.3 var(--font);
+    color: var(--color-text);
+    background: #ffffff;
     border: 1px solid var(--color-border);
-    border-radius: var(--radius);
+    border-radius: 12px;
     min-width: 180px;
     flex: 1;
 }
 
+.location-bar input {
+    flex: 1 1 100%;
+}
+
 .car-title {
-    color: var(--color-muted);
+    color: var(--color-text);
     font-size: 14px;
+    font-weight: 600;
     min-width: 160px;
 }
 
 .status-panel,
 .route-panel,
 .orders-panel {
-    margin-top: var(--space-md);
-    padding: var(--space-md);
+    margin-top: 12px;
+    padding: 14px 16px;
     border: 1px solid var(--color-border);
-    border-radius: var(--radius);
+    border-radius: 18px;
     background: var(--color-panel);
+    box-shadow: 0 8px 24px rgba(30, 30, 30, 0.05);
     white-space: pre-wrap;
+    font-size: 14px;
+    line-height: 1.45;
 }
 
-.route-panel[hidden],
-.orders-panel[hidden] {
+.status-panel:empty {
     display: none;
 }
 
 .map-canvas {
     position: relative;
     width: 100%;
-    height: var(--map-height);
-    margin-top: var(--space-md);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
+    height: 360px;
+    margin-top: 10px;
+    border: 1px solid #cccccc;
+    border-radius: 6px;
     overflow: hidden;
-    background: var(--color-panel);
+    background: #f8f9fa;
 }
