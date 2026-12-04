@@ -359,6 +359,40 @@
         }
     }
 
+    let svetlanaQueue = [];
+    let svetlanaPlaying = false;
+
+    function playSvetlana(url, text, onstart) {
+        svetlanaQueue.push({ url: url || "", text: text || "", onstart: onstart || null });
+        if (!svetlanaPlaying) drainSvetlana();
+    }
+
+    function drainSvetlana() {
+        const item = svetlanaQueue.shift();
+        if (!item) {
+            svetlanaPlaying = false;
+            return;
+        }
+        svetlanaPlaying = true;
+        if (item.onstart) item.onstart();
+        if (window.speechSynthesis) window.speechSynthesis.cancel();
+        if (!item.url) {
+            speak(item.text);
+            setTimeout(drainSvetlana, Math.max(1200, item.text.length * 70));
+            return;
+        }
+        const audio = new Audio(item.url + "?t=" + Date.now());
+        audio.onended = drainSvetlana;
+        audio.onerror = function () {
+            speak(item.text);
+            drainSvetlana();
+        };
+        audio.play().catch(function () {
+            speak(item.text);
+            drainSvetlana();
+        });
+    }
+
     function speak(text) {
         if (!text || !window.speechSynthesis) return;
         const utter = new SpeechSynthesisUtterance(text);
@@ -395,13 +429,8 @@
             if (d.data.query) els.carQuery.value = d.data.query;
             els.carTitle.textContent = d.data.title + ", " + d.data.year;
         }
-        if (d.audio_url) {
-            const audio = new Audio(d.audio_url + "?t=" + Date.now());
-            const said = d.reply || "";
-            audio.play().catch(function () { speak(said); });
-        } else {
-            speak(d.reply || "");
-        }
+        if (d.audio_url) playSvetlana(d.audio_url, d.reply || "");
+        else speak(d.reply || "");
     }
 
     async function sendVoiceText(text) {
@@ -501,10 +530,9 @@
 
     const shiftStatus = document.getElementById("shiftStatus");
     let shiftCursor = 0;
-    function sayShift(text) {
-        if (!text) return;
-        showText(text);
-        speak(text);
+    function sayShift(item) {
+        if (!item || !item.text) return;
+        playSvetlana(item.audio_url, item.text, function () { showText(item.text); });
     }
     async function startShift() {
         const res = await fetch("/api/shift/start", { method: "POST" });
@@ -519,7 +547,7 @@
             if (data.message && shiftStatus) shiftStatus.textContent = data.shift_ts ? data.message + " · " + data.shift_ts : data.message;
             (data.phrases || []).forEach(function (item) {
                 shiftCursor = item.id;
-                sayShift(item.text);
+                sayShift(item);
             });
         } catch (e) {}
     }, 300);

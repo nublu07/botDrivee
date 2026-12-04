@@ -314,9 +314,15 @@ async def process_voice_request(audio_path: str, output_audio: str = "response.m
 
     if shift.running:
         result = shift.handle_driver(recognized, finished_at)
-        result["step"] = "completed"
-        return result
-
-    result = process_text_command(recognized)
+    else:
+        result = process_text_command(recognized)
     result["step"] = "completed"
+    reply = result.get("reply") or ""
+    if reply:
+        try:
+            from voice import text_to_speech
+            await text_to_speech(reply, output_audio)
+            result["audio_file"] = output_audio
+        except Exception:
+            pass
     return result

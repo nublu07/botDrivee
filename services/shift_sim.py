@@ -1,20 +1,21 @@
 import csv
 import io
 import os
+import queue
 import re
 import threading
 import zipfile
 from datetime import datetime, timedelta
 
-from config import LOG_PATH, SHIFT_DIR
+from config import CACHE_DIR, LOG_PATH, SHIFT_DIR
 
 _ALIASES = {
     "order_id": ("order_id", "id", "orderid", "id_order", "заказ_id", "заказ"),
-    "ts": ("ts", "timestamp", "time", "datetime", "event_ts", "snapshot_ts", "created_at", "appear_ts"),
-    "price": ("price", "start_price", "offer_price", "order_price", "current_price", "fare", "amount", "цена"),
-    "trip": ("distance_km", "trip_km", "ride_km", "trip_distance", "distance", "route_km", "length_km", "длина"),
-    "pickup": ("pickup_km", "pickup_distance", "approach_km", "distance_to_pickup", "to_client_km", "подача"),
-    "frm": ("from_zone", "pickup_zone", "zone_from", "from_address", "pickup", "source", "origin", "откуда", "from"),
+    "ts": ("ts", "sent_ts", "timestamp", "time", "datetime", "event_ts", "snapshot_ts", "created_at", "appear_ts"),
+    "price": ("passenger_price", "price", "recommended_price", "start_price", "offer_price", "order_price", "current_price", "fare", "amount", "цена"),
+    "trip": ("trip_distance_m", "trip_distance", "distance_km", "trip_km", "ride_km", "distance", "route_km", "length_km", "длина"),
+    "pickup": ("pickup_m", "pickup_km", "pickup_distance", "approach_km", "distance_to_pickup", "to_client_km", "подача"),
+    "frm": ("from_zone", "pickup_zone", "zone_from", "from_address", "source", "origin", "откуда", "from"),
     "to": ("to_zone", "dropoff_zone", "zone_to", "to_address", "dropoff", "destination", "куда"),
     "expire": ("expire_ts", "expires_at", "valid_until", "end_ts", "until_ts", "hide_ts"),
     "zone_a": ("zone_from", "from_zone", "zone_a", "src", "from"),
@@ -74,14 +75,31 @@ def _parse_ts(value):
     return None
 
 
+def _split_list(value):
+    return [part.strip() for part in re.split(r"[;|]", str(value or "")) if part.strip()]
+
+
+def _expand_feed_row(row):
+    packed = row.get("order_ids") or ""
+    if not packed or not re.search(r"[;|]", packed):
+        return [row]
+    ids = _split_list(packed)
+    pickups = _split_list(row.get("pickup_m") or row.get("pickup") or "")
+    rows = []
+    for index, oid in enumerate(ids):
+        item = dict(row)
+        item["order_id"] = oid
+        if index < len(pickups):
+            item["pickup_m"] = pickups[index]
+        rows.append(item)
+    return rows
+
+
 def _read_csv(path: str):
     raw = open(path, "r", encoding="utf-8-sig", errors="replace").read()
-    sample = raw[:2000]
-    try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
-    except csv.Error:
-        dialect = csv.excel
-    reader = csv.DictReader(io.StringIO(raw), dialect=dialect)
+    first = raw.splitlines()[0] if raw else ""
+    delimiter = ";" if first.count(";") > first.count(",") else ","
+    reader = csv.DictReader(io.StringIO(raw), delimiter=delimiter)
     rows = []
     for row in reader:
         rows.append({_norm_key(k): (v or "").strip() for k, v in row.items() if k})
@@ -103,8 +121,34 @@ def _stamp(moment: datetime, millis=True) -> str:
     return moment.strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _svetlana(text: str, seq: int) -> str:
+    name = f"phrase_{seq}.mp3"
+    path = os.path.join(CACHE_DIR, name)
+    try:
+        import asyncio
+        from voice import text_to_speech
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        asyncio.run(text_to_speech(text, path))
+        return "/cache/" + name
+    except Exception:
+        return ""
+
+
 def _words(text: str) -> int:
     return len(re.findall(r"\d+|[A-Za-zА-Яа-яёЁ]+", text or ""))
+
+
+def _km_words(km) -> str:
+    n = max(1, round(km))
+    mod10 = n % 10
+    mod100 = n % 100
+    if mod10 == 1 and mod100 != 11:
+        unit = "километр"
+    elif mod10 in (2, 3, 4) and mod100 not in (12, 13, 14):
+        unit = "километра"
+    else:
+        unit = "километров"
+    return f"{n} {unit}"
 
 
 class ShiftPlayer:
@@ -126,10 +170,14 @@ class ShiftPlayer:
         self.rows = []
         self.pending = []
         self.seq = 0
+        self.quiet_until = datetime.min
+        self.voice_gen = 0
+        self._jobs = queue.Queue()
         self.message = "Смена не загружена"
         self.columns = []
         self._stop = False
         self._thread = None
+        threading.Thread(target=self._voice_loop, daemon=True).start()
 
     def now_shift(self):
         if not self.running or not self.started_at or not self.origin:
@@ -194,9 +242,12 @@ class ShiftPlayer:
         if feed_path:
             for row in _read_csv(feed_path):
                 ts = _parse_ts(_pick(row, "ts"))
-                oid = str(_pick(row, "order_id"))
-                if ts and oid:
-                    self.feed.append((ts, oid, row))
+                if not ts:
+                    continue
+                for item in _expand_feed_row(row):
+                    oid = str(_pick(item, "order_id"))
+                    if oid:
+                        self.feed.append((ts, oid, item))
             self.feed.sort(key=lambda item: item[0])
         grouped = {}
         for ts, oid, row in self.feed:
@@ -277,23 +328,17 @@ class ShiftPlayer:
         return True
 
     def _phrase(self, order, recommend: bool):
-        place = (order.get("to") or order.get("frm") or "заказ").split(",")[0].strip()
-        place = place[:28]
-        parts = [place]
-        pickup = order.get("pickup_km")
-        trip = order.get("trip_km")
-        if pickup and pickup <= 3:
-            parts.append(f"подача {max(1, round(pickup * 1000))} метров")
-        elif trip:
-            parts.append(f"{max(1, round(trip))} километра")
+        zone = (order.get("to") or order.get("frm") or "").strip()
+        parts = [f"зона {zone}" if zone else "заказ"]
+        if order.get("trip_km"):
+            parts.append(_km_words(order["trip_km"]))
+        elif order.get("pickup_km"):
+            parts.append(_km_words(order["pickup_km"]))
         if order.get("price"):
             parts.append(f"{round(order['price'])} рублей")
         if recommend:
             parts.append("бери")
-        text = ", ".join(parts)
-        if _words(text) > 12:
-            text = ", ".join(parts[:3] + (["бери"] if recommend else []))
-        return text
+        return ", ".join(parts)
 
     def _log(self, ts, speaker, order_id, action, bid, text, real_ts):
         self.rows.append({
@@ -322,7 +367,8 @@ class ShiftPlayer:
         self._log(ts, "assistant", order.get("id") if order else "", action, bid, text, real)
         if queue:
             self.seq += 1
-            self.pending.append({"id": self.seq, "text": text})
+            self.quiet_until = datetime.max
+            self._jobs.put((self.seq, text, self.voice_gen))
         if order:
             self.last_id = order["id"]
             self.last_phrase = text
@@ -349,6 +395,19 @@ class ShiftPlayer:
                 found[oid] = (row, "note")
         return found
 
+    def _voice_loop(self):
+        while True:
+            seq, text, gen = self._jobs.get()
+            url = _svetlana(text, seq)
+            with self.lock:
+                if gen != self.voice_gen:
+                    if self.quiet_until == datetime.max:
+                        self.quiet_until = datetime.min
+                    continue
+                if url:
+                    self.pending.append({"id": seq, "text": text, "audio_url": url})
+                self.quiet_until = datetime.now() + timedelta(seconds=max(2.6, 0.42 * _words(text) + 0.4))
+
     def _tick(self):
         moment = self.now_shift()
         if moment is None:
@@ -356,11 +415,17 @@ class ShiftPlayer:
         with self.lock:
             if not self.running:
                 return
+            if datetime.now() < self.quiet_until or not self._jobs.empty():
+                return
+            best = None
+            best_score = -1.0
+            best_strong = False
             for oid, (row, _source) in self._visible(moment).items():
                 if oid in self.seen:
                     continue
                 order = self._order(oid, row)
                 if not self._allowed(order):
+                    self.seen.add(oid)
                     continue
                 score = self._rub_per_km(order)
                 if not order.get("trip_km") and not order.get("pickup_km"):
@@ -370,10 +435,17 @@ class ShiftPlayer:
                     strong = score >= 30
                     mild = score >= 20
                 if not mild:
+                    self.seen.add(oid)
                     continue
-                self.seen.add(oid)
-                text = self._phrase(order, strong)
-                self._say(moment, order, "recommend" if strong else "announce", text, order.get("price"))
+                if score >= best_score:
+                    best = order
+                    best_score = score
+                    best_strong = strong
+            if not best:
+                return
+            self.seen.add(best["id"])
+            text = self._phrase(best, best_strong)
+            self._say(moment, best, "recommend" if best_strong else "announce", text, best.get("price"))
 
     def start(self):
         if not self.load():
@@ -393,6 +465,13 @@ class ShiftPlayer:
             self.rows = []
             self.pending = []
             self.seq = 0
+            self.voice_gen += 1
+            self.quiet_until = datetime.min
+            while True:
+                try:
+                    self._jobs.get_nowait()
+                except queue.Empty:
+                    break
             self._write()
             self.message = "Смена идёт"
         if self._thread is None or not self._thread.is_alive():
